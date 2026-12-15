@@ -1,15 +1,11 @@
-# DynamoDB Schema (Starter)
+# DynamoDB tables
 
-Table: iot_uploads
+All three use on-demand capacity and a single string partition key. Names come from the environment (`shared/config.py`).
 
-Primary key:
-- data_id (string, HASH)
+| Table | Key | Written by | Contents |
+|---|---|---|---|
+| `iot_data` | `data_id` (UUID) | API, worker | `sensor_id`, `node_id`, `object_key`, `metrics`, `status`, `summary`, `timestamp` |
+| `iot_alerts` | `alert_id` = `<data_id>:<metric>` | worker, API (clear) | `value`, `threshold`, `message`, `status` (`active`, `cleared`), `timestamp`, `cleared_at` |
+| `iot_alert_states` | `state_id` = `<sensor_id>:<metric>` | worker | `status` (`normal`, `breached`), so one breach raises one alert |
 
-Recommended attributes:
-- sensor_id (string)
-- object_key (string)
-- status (string: pending|processing|done|failed)
-- summary (map)
-- timestamp (ISO-8601 string)
-
-Owner: Database Administrator
+`iot_data.status` goes `pending` → `processing` → `done`, or `failed` once every attempt is used up.

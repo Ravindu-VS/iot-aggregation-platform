@@ -2,9 +2,16 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: IoT Data Aggregation serverless deployment
 
+Parameters:
+  DeviceApiKey:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: Value the sensor boards send in the X-API-Key header
+
 Globals:
   Function:
-    Runtime: python3.10
+    Runtime: python3.12
     Timeout: 30
     MemorySize: 512
     Environment:
@@ -15,12 +22,24 @@ Globals:
         ALERT_STATES_TABLE: !Ref AlertStatesTable
         BUCKET_NAME: !Ref DataBucket
         SQS_QUEUE_URL: !Ref JobQueue
+        SQS_DLQ_URL: !Ref JobDeadLetterQueue
+        DEVICE_API_KEY: !Ref DeviceApiKey
 
 Resources:
   DataBucket:
     Type: AWS::S3::Bucket
     Properties:
       BucketName: !Sub '${AWS::StackName}-iot-data-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-raw-readings
+            Status: Enabled
+            ExpirationInDays: 90
 
   FrontendBucket:
     Type: AWS::S3::Bucket
@@ -53,7 +72,33 @@ Resources:
   JobQueue:
     Type: AWS::SQS::Queue
     Properties:
-      VisibilityTimeout: 60
+      VisibilityTimeout: 180    # AWS asks for six times the function timeout
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt JobDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  JobDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  DeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Jobs failed every attempt and wait in the dead-letter queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt JobDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
 
   DataTable:
     Type: AWS::DynamoDB::Table
@@ -91,7 +136,7 @@ Resources:
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: ../..
+      CodeUri: ../../build/lambda
       Handler: api.lambda_handler.handler
       Policies:
         - AWSLambdaBasicExecutionRole
@@ -120,7 +165,7 @@ Resources:
   WorkerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: ../..
+      CodeUri: ../../build/lambda
       Handler: worker.lambda_handler.handler
       Policies:
         - AWSLambdaBasicExecutionRole
@@ -130,7 +175,11 @@ Resources:
             TableName: !Ref AlertsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref AlertStatesTable
-        - S3CrudPolicy:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt JobQueue.QueueName
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt JobDeadLetterQueue.QueueName
+        - S3ReadPolicy:
             BucketName: !Ref DataBucket
       Events:
         QueueEvent:

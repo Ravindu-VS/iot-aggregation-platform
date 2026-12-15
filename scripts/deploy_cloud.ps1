@@ -1,15 +1,21 @@
 param(
     [string]$StackName = "iot-aggregation",
-    [string]$Region = "us-east-1"
+    [string]$Region = "us-east-1",
+    # The boards send this as X-API-Key. Keep it: a new key means flashing the boards again.
+    [Parameter(Mandatory = $true)]
+    [ValidateLength(16, 128)]
+    [string]$DeviceApiKey
 )
 
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-$deployRoot = Join-Path $repoRoot "deploy\aws"
+$deployRoot = Join-Path $repoRoot "deploy/aws"
 $frontendRoot = Join-Path $repoRoot "frontend"
 $espRoot = Join-Path $repoRoot "esp8266_sensor_nodes"
-$samBuildRoot = Join-Path $repoRoot ".aws-sam"
+$samBuildRoot = Join-Path $deployRoot ".aws-sam"
+$lambdaRoot = Join-Path $repoRoot "build/lambda"
+$siteRoot = Join-Path $repoRoot "build/site"
 
 function Clear-BucketIfExists {
     param(
@@ -30,6 +36,13 @@ try {
 
     if (Test-Path $samBuildRoot) {
         Remove-Item -Path $samBuildRoot -Recurse -Force
+    }
+
+    # Package only the application. The whole folder would include .env and its passwords.
+    if (Test-Path $lambdaRoot) { Remove-Item -Path $lambdaRoot -Recurse -Force }
+    New-Item -ItemType Directory -Path $lambdaRoot -Force | Out-Null
+    foreach ($item in "api", "backend", "db", "shared", "worker", "requirements.txt") {
+        Copy-Item -Path (Join-Path $repoRoot $item) -Destination $lambdaRoot -Recurse
     }
 
     # Check if stack exists and delete unrecoverable failed states.
@@ -93,6 +106,7 @@ try {
         --region $Region `
         --resolve-s3 `
         --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM `
+        --parameter-overrides "DeviceApiKey=$DeviceApiKey" `
         --no-confirm-changeset `
         --no-fail-on-empty-changeset
     if ($LASTEXITCODE -ne 0) { throw "sam deploy failed" }
@@ -112,18 +126,26 @@ try {
 
     $apiBaseUrl = $apiUrl.TrimEnd('/')
 
-    $configPath = Join-Path $frontendRoot "config.js"
-    Set-Content -Path $configPath -Value "window.IOT_API_BASE_URL = '$apiBaseUrl';"
+    # Written into a copy, so the repository keeps its local default
+    if (Test-Path $siteRoot) { Remove-Item -Path $siteRoot -Recurse -Force }
+    New-Item -ItemType Directory -Path $siteRoot -Force | Out-Null
+    foreach ($item in "index.html", "styles.css", "app.js", "favicon.svg", "vendor") {
+        Copy-Item -Path (Join-Path $frontendRoot $item) -Destination $siteRoot -Recurse
+    }
+    Set-Content -Path (Join-Path $siteRoot "config.js") -Value "window.IOT_API_BASE_URL = '$apiBaseUrl';"
 
     $espEndpointPath = Join-Path $espRoot "cloud_endpoint.h"
     $espHeader = @"
 #ifndef CLOUD_API_BASE_URL
 #define CLOUD_API_BASE_URL "$apiBaseUrl"
 #endif
+#ifndef DEVICE_API_KEY
+#define DEVICE_API_KEY "$DeviceApiKey"
+#endif
 "@
     Set-Content -Path $espEndpointPath -Value $espHeader
 
-    aws s3 sync $frontendRoot "s3://$frontendBucket" --delete
+    aws s3 sync $siteRoot "s3://$frontendBucket" --delete
     if ($LASTEXITCODE -ne 0) { throw "frontend sync failed" }
 
     # Smoke check: API health + sample ingestion.
@@ -141,7 +163,7 @@ try {
         }
     } | ConvertTo-Json
 
-    $samplePost = Invoke-RestMethod -Uri "$apiBaseUrl/data" -Method Post -ContentType "application/json" -Body $samplePayload
+    $samplePost = Invoke-RestMethod -Uri "$apiBaseUrl/data" -Method Post -ContentType "application/json" -Headers @{ "X-API-Key" = $DeviceApiKey } -Body $samplePayload
     if (-not $samplePost.data_id) {
         throw "Cloud data ingestion smoke check failed"
     }

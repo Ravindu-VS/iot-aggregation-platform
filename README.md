@@ -1,165 +1,117 @@
 # IoT Data Aggregation Platform
 
-IoT sensor data aggregation system with async processing, local-first infrastructure, and a 5-role team split.
+ESP8266 boards send temperature, humidity, pressure and ethanol readings. The platform stores them, computes summaries
+in the background, raises threshold alerts and shows everything on a live dashboard. It runs with one command on a
+laptop, on Kubernetes, or serverless on AWS.
 
-## Overview
-
-This project runs as a Docker Compose stack with:
-
-- Flask API for ingestion and retrieval
-- RabbitMQ queue for async jobs
-- Worker service for summary processing
-- DynamoDB Local for persistence
-- MinIO for object-storage compatibility
-- Nginx-hosted frontend dashboard
-
-## Project Structure
+![Dashboard](docs/dashboard.png)
 
 ```
-api/            Flask API endpoints
-backend/        Business logic, models, validation
-db/             DynamoDB table access and helpers
-worker/         Queue consumer and job processing
-frontend/       Static UI served by nginx
-shared/         Shared config and queue helpers
-tests/          Unit tests
-scripts/        Smoke and verification scripts
-docker-compose.yml
+ ESP8266 ──POST /api/data──> nginx ──> API (Flask) ──job──> RabbitMQ ──> worker ──> DynamoDB: summary, alerts
+                               │            │                  │  ▲
+ browser <── dashboard ────────┘            │                  │  └── retry queue (2, 4, 8 s)
+                                            │                  └────> dead-letter queue, after four attempts
+                                            └──> MinIO: raw reading
+
+ Prometheus + Alertmanager <── metrics ── API, worker, RabbitMQ          Grafana <── Prometheus, Loki
+ Loki <── Alloy <── container logs (JSON)
 ```
 
-## Quick Start
+## Run it
 
-```powershell
-docker compose up --build -d
-docker compose ps
+You need Docker Desktop, or Docker Engine with the Compose plugin.
+
+**Windows:** double-click `start.bat`. It creates the passwords, builds, starts and prints the addresses.
+
+**Linux, macOS:**
+```
+cp .env.example .env         # replace every CHANGE_ME, e.g. with: openssl rand -hex 16
+docker compose up -d --build --wait
 ```
 
-Service URLs:
+| | Address |
+|---|---|
+| Dashboard | http://localhost:8080 |
+| Grafana | http://localhost:3000 (admin, `GRAFANA_ADMIN_PASSWORD` from `.env`) |
+| Prometheus, Alertmanager | http://localhost:9090, http://localhost:9093 |
+| RabbitMQ, MinIO | http://localhost:15672, http://localhost:9001 |
 
-- Frontend: http://localhost:8080
-- API: http://localhost:5000
-- RabbitMQ UI: http://localhost:15672
-- MinIO Console: http://localhost:9001
-- DynamoDB Local: http://localhost:8000
+Two simulated boards send data, so the dashboard is live at once. With real boards, remove `simulator` from
+`COMPOSE_PROFILES` in `.env`.
 
-## Clean AWS Cloud Deploy (Scripted)
+### Real boards
 
-This project now supports clean, no-manual-service deployment through one script.
+1. In `.env`, set `BIND_ADDR=0.0.0.0` and run `docker compose up -d`. Allow port 8080 in the firewall.
+2. Create `esp8266_sensor_nodes/cloud_endpoint.h`:
+   ```cpp
+   #define CLOUD_API_BASE_URL "http://<this computer's IP>:8080/api"
+   #define DEVICE_API_KEY "<DEVICE_API_KEY from .env>"
+   ```
+3. Set the Wi-Fi name and password in the sketch and flash it.
 
-Prerequisites:
+## API
 
-- AWS CLI configured (`aws configure`)
-- AWS SAM CLI installed
-- Python 3.10+ available
+Through nginx every path starts with `/api`.
 
-Optional clean slate:
-
-```powershell
-aws cloudformation delete-stack --stack-name iot-aggregation --region us-east-1
-```
-
-Deploy everything (API Gateway + Lambda + SQS + DynamoDB + S3 frontend):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/deploy_cloud.ps1
-```
-
-What the script does:
-
-- Cleans `.aws-sam` build artifacts
-- Builds and deploys SAM stack
-- Uploads frontend to S3 website bucket
-- Writes deployed API URL to `frontend/config.js`
-- Writes deployed API URL to `esp8266_sensor_nodes/cloud_endpoint.h`
-- Runs cloud smoke test (`GET /health`, `POST /data`)
-
-Expected outputs include:
-
-- API URL (`https://...execute-api.../Prod`)
-- Frontend bucket path
-- Smoke-test `data_id`
-
-## ESP8266 Cloud Integration
-
-Both sketches now use HTTPS and the generated cloud endpoint header:
-
-- `esp8266_sensor_nodes/temp_humidity_node.ino`
-- `esp8266_sensor_nodes/pressure_ethanol_node.ino`
-
-After deployment, reflash both nodes.
-They post to `https://<api-id>.execute-api.<region>.amazonaws.com/Prod/data`.
-
-## End-to-End Cloud Flow
-
-1. ESP8266 nodes send JSON metrics to API Gateway `/data`.
-2. API Lambda stores record in DynamoDB and publishes job to SQS.
-3. Worker Lambda consumes SQS and computes summaries/alerts.
-4. Frontend fetches `/list` and `/alerts` from API Gateway.
-5. Dashboard displays latest node metrics and alert states.
-
-## API Endpoints
-
-- `GET /health`
-- `POST /data`
-- `GET /summary?id=<data_id>`
-- `GET /list`
-
-Example `POST /data` body:
+| | |
+|---|---|
+| `POST /data` | Store a reading; answers `202` and a `data_id`. Needs `X-API-Key` when a key is set |
+| `GET /summary?id=` | One reading with its status and summary |
+| `GET /list?limit=` | Newest readings first, 1000 by default |
+| `GET /alerts`, `DELETE /alerts/<id>` | Active alerts; clear one |
+| `GET /health/live`, `GET /health/ready` | Process is up; database and queue answer |
+| `GET /metrics` | Prometheus metrics, internal network only |
 
 ```json
-{
-  "sensor_id": "SENSOR-01",
-  "values": [20.5, 21.0, 22.3]
-}
+{"node_id": "NODE_TH", "sensor_id": "SENSOR-TH-01", "metrics": {"temperature": 27.3, "humidity": 64.1}}
 ```
 
-## Data Flow
+## DevOps
 
-1. API validates and stores a new record as `pending`.
-2. API publishes a job to RabbitMQ.
-3. Worker consumes the job, computes summary, updates record.
-4. Status transitions: `pending -> processing -> done` (or `failed` after retries).
+| Area | What is here |
+|---|---|
+| Containers | Three images, multi-stage, non-root, read-only file system, health checks |
+| CI/CD | [ci.yml](.github/workflows/ci.yml): lint, tests, secret and vulnerability scans, build, the full stack end to end, outage tests, Kubernetes deployment, then images to GHCR |
+| Monitoring | Prometheus with 9 alerts, a Grafana dashboard, JSON logs in Loki |
+| Kubernetes | Kustomize: probes, autoscaling, disruption budgets, network policies, ingress |
+| AWS | [SAM template](deploy/aws/template.yaml): API Gateway, Lambda, SQS with a dead-letter queue, DynamoDB, S3; [manual deployment](.github/workflows/deploy-aws.yml) without stored AWS keys |
+| Operations | [Runbook](docs/OPERATIONS.md) · [Security](docs/SECURITY.md) · [test evidence](docs/evidence/) |
 
-## Testing and Verification
-
-Run tests:
-
-```powershell
-$env:USE_LOCAL='true'
-$env:DYNAMO_ENDPOINT='http://localhost:8000'
-.venv/Scripts/python.exe -m pytest -q
+**Kubernetes**
+```
+cp deploy/kubernetes/overlays/local/secrets.env.example deploy/kubernetes/overlays/local/secrets.env   # edit it
+kubectl apply -k deploy/kubernetes/overlays/local        # then open http://iot.local
 ```
 
-Run integration smoke:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/integration_smoke.ps1
+**AWS** (AWS CLI, SAM CLI and Python 3.12; creates billable resources)
+```
+powershell -ExecutionPolicy Bypass -File scripts/deploy_cloud.ps1 -DeviceApiKey <16 characters or more>
 ```
 
-Run all checks (stack + tests + smoke + DB scan):
+## Develop
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/verify_all.ps1
+```
+python -m venv .venv && .venv/Scripts/activate      # Linux, macOS: source .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest          # no Docker or AWS needed; set RABBITMQ_URL to include the queue tests
+ruff check .
 ```
 
-## Team Roles
+## Known limits
 
-- Member 1: Lead/Integrator + Worker
-- Member 2: Backend
-- Member 3: API
-- Member 4: Database
-- Member 5: Frontend/DevOps
+- `GET /list` scans the whole table. That is fine for thousands of readings; a long-running site needs an index by time
+  and a retention period.
+- Each reading is summarised on its own. Averages over time are computed in the browser from the listed readings.
+- DynamoDB Local, MinIO and RabbitMQ run as single instances in Docker and Kubernetes.
 
-## Notes
+## Team
 
-- Current setup is local-first and does not require AWS accounts.
-- DynamoDB is emulated with DynamoDB Local.
-- Object storage uses MinIO local defaults.
-- Frontend uses nginx `/api` proxy to reach the API container.
+Built as a Distributed Systems team project: [original repository](https://github.com/janithjay/iot-aggregation).
 
-## Related Docs
-
-- `frontend/README.md`
-- `db/schema.md`
-- `scripts/integration_smoke.ps1`
-- `scripts/verify_all.ps1`
+| | |
+|---|---|
+| Janith Jayashan | Lead, worker, integration, AWS deployment |
+| Randeepa Ariyawansa | Backend |
+| Hiruni | API |
+| Gimhani | Database |
+| Ravindu Vinusha Rathnayaka | Frontend; later the DevOps layer and fixes in this version |

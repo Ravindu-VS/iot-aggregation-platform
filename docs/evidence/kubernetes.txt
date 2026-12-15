@@ -1,0 +1,42 @@
+# Kubernetes run, 2026-12-15 08:06 UTC, k3s v1.33.5 single node
+# Workspace notes: images built locally; moto stands in for MinIO and DynamoDB Local, whose images could not be
+# downloaded here; metrics-server was off, so the autoscaler was created but not exercised.
+
+$ kubectl -n iot get pods,svc,ingress,pdb,networkpolicy
+NAME                            READY   STATUS    RESTARTS   AGE
+pod/api-7bcf5cd864-nvr92        1/1     Running   0          91s
+pod/api-7bcf5cd864-rgjff        1/1     Running   0          85s
+pod/dynamodb-0                  1/1     Running   0          9m30s
+pod/frontend-77f5fc57b7-bv47q   1/1     Running   0          91s
+pod/frontend-77f5fc57b7-x6bln   1/1     Running   0          81s
+pod/minio-0                     1/1     Running   0          9m30s
+pod/rabbitmq-0                  1/1     Running   0          9m30s
+pod/worker-5447bf95b7-4pvcr     1/1     Running   0          91s
+pod/worker-5447bf95b7-wmzs5     1/1     Running   0          83s
+
+NAME               TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)                        AGE
+service/api        ClusterIP   10.43.207.70    <none>        5000/TCP                       9m30s
+service/dynamodb   ClusterIP   10.43.216.223   <none>        8000/TCP                       9m30s
+service/frontend   ClusterIP   10.43.5.167     <none>        80/TCP                         9m30s
+service/minio      ClusterIP   10.43.17.253    <none>        9000/TCP                       9m30s
+service/rabbitmq   ClusterIP   10.43.215.38    <none>        5672/TCP,15672/TCP,15692/TCP   9m30s
+
+NAME                                 CLASS    HOSTS       ADDRESS     PORTS   AGE
+ingress.networking.k8s.io/frontend   <none>   iot.local   192.0.2.2   80      9m30s
+
+NAME                                  MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+poddisruptionbudget.policy/api        1               N/A               1                     9m30s
+poddisruptionbudget.policy/frontend   1               N/A               1                     9m30s
+
+NAME                                                      POD-SELECTOR                       AGE
+networkpolicy.networking.k8s.io/api-from-frontend         app=api                            9m30s
+networkpolicy.networking.k8s.io/default-deny              <none>                             9m30s
+networkpolicy.networking.k8s.io/dependencies-from-app     app in (dynamodb,minio,rabbitmq)   9m30s
+networkpolicy.networking.k8s.io/frontend-public           app=frontend                       9m30s
+networkpolicy.networking.k8s.io/metrics-from-monitoring   app in (api,rabbitmq,worker)       9m30s
+
+$ 75 s of constant POST /data while one api pod and one worker pod were deleted and everything was rolled out again
+accepted=1024 failed=0
+final status of accepted readings: {'done': 1024}
+
+network policy: frontend -> rabbitmq blocked (connection refused), frontend -> api 200

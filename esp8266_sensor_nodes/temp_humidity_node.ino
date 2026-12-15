@@ -55,11 +55,17 @@ bool publishMetrics(float temperature, float humidity) {
     connectWifi();
   }
 
-  std::unique_ptr<BearSSL::WiFiClientSecure> client(new BearSSL::WiFiClientSecure);
-  client->setInsecure();  // encrypted, but the server certificate is not verified (docs/SECURITY.md)
+  String url = String(CLOUD_API_BASE_URL) + API_PATH;
+  std::unique_ptr<WiFiClient> client;
+  if (url.startsWith("https://")) {
+    auto* secure = new BearSSL::WiFiClientSecure;
+    secure->setInsecure();  // encrypted, but the server certificate is not verified (docs/SECURITY.md)
+    client.reset(secure);
+  } else {
+    client.reset(new WiFiClient);  // plain HTTP, for a server on the same local network
+  }
   HTTPClient http;
 
-  String url = String(CLOUD_API_BASE_URL) + API_PATH;
   Serial.print("Posting to: ");
   Serial.println(url);
   if (!http.begin(*client, url)) {

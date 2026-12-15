@@ -1,0 +1,70 @@
+# Docker Compose run, 2026-12-15 08:11 UTC
+
+$ docker compose ps
+SERVICE        STATUS
+alertmanager   Up 3 minutes (healthy)
+alloy          Up 3 minutes
+api            Up About a minute (healthy)
+dynamodb       Up 3 minutes (healthy)
+frontend       Up 2 minutes (healthy)
+loki           Up 3 minutes
+minio          Up 3 minutes (healthy)
+prometheus     Up 3 minutes (healthy)
+rabbitmq       Up 3 minutes (healthy)
+simulator      Up About a minute
+worker         Up About a minute (healthy)
+
+$ python scripts/smoke_test.py
+ok    dashboard is served
+ok    API is ready
+ok    metrics are not public
+ok    bad input is refused
+ok    a wrong device key is refused
+ok    a reading is accepted
+ok    the worker processed it
+ok    the summary is right
+ok    45.5 °C raised one alert
+ok    the alert can be cleared
+ok    a value list gets statistics
+
+All checks passed
+
+$ python scripts/check_dashboards.py
+ok    API instances up: 1 series
+ok    Workers consuming: 1 series
+ok    Since last reading: 1 series
+ok    Waiting in queue: 1 series
+ok    Dead-lettered jobs: 1 series
+ok    Failed requests (5 min): 1 series
+ok    Readings accepted: 1 series
+ok    Jobs by outcome: 1 series
+ok    Threshold alerts raised: 1 series
+ok    Requests by status: 2 series
+ok    POST /data latency: 1 series
+ok    POST /data latency: 1 series
+ok    POST /data latency: 1 series
+ok    Queue depth: 3 series
+ok    Job duration: 1 series
+ok    Job duration: 1 series
+ok    Memory: 2 series
+ok    CPU: 2 series
+ok    Warnings and errors: 4 series
+
+Every dashboard query works
+
+$ python scripts/recovery_test.py
+1. worker outage
+ok    30 readings accepted without a worker
+ok    the WorkerDown alert fires
+ok    all 30 processed after the restart
+2. database outage
+ok    the API answers with an error instead of hanging
+ok    the failed jobs are kept in the dead-letter queue
+      2 job(s) returned to iot-jobs
+ok    the replay completes them
+3. broker outage
+ok    the API reports not-ready
+ok    the API is ready again by itself
+ok    new readings are processed
+
+All checks passed
