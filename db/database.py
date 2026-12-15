@@ -66,6 +66,8 @@ def _is_local_mode() -> bool:
 
 def _build_boto_kwargs() -> dict:
     kwargs = {"region_name": _aws_region()}
+    # The defaults (60 s, five attempts) would let a hanging database tie up every API thread
+    kwargs["config"] = Config(connect_timeout=2, read_timeout=3, retries={"mode": "standard", "total_max_attempts": 2})
     endpoint = _dynamo_endpoint()
     if _is_local_mode() and endpoint:
         kwargs["endpoint_url"] = endpoint
@@ -101,7 +103,7 @@ def check_database() -> None:
     if _using_in_memory():
         return
     kwargs = _build_boto_kwargs()
-    kwargs["config"] = Config(connect_timeout=2, read_timeout=2, retries={"max_attempts": 0})
+    kwargs["config"] = Config(connect_timeout=2, read_timeout=2, retries={"total_max_attempts": 1})
     boto3.client("dynamodb", **kwargs).describe_table(TableName=_table_name())
 
 

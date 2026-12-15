@@ -1,67 +1,229 @@
+# IoT aggregation platform.
+#
+#   cp .env.example .env       # then replace every CHANGE_ME
+#   docker compose up -d --build
+#   docker compose ps          # every service shows (healthy)
+#
+# Profiles (COMPOSE_PROFILES in .env): "monitoring" adds Prometheus, Alertmanager, Loki and Grafana; "simulator" adds
+# two simulated sensor boards.
+
+name: iot-platform
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+x-hardened: &hardened
+  <<: *service
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-app-env: &app-env
+  USE_LOCAL: "true"
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:-iot}:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}@rabbitmq:5672/
+  MINIO_ENDPOINT: http://minio:9000
+  MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-iotadmin}
+  MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+  DYNAMO_ENDPOINT: http://dynamodb:8000
+  MAX_JOB_RETRIES: "3"
+  RETRY_BACKOFF_SECONDS: "2"
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+x-app-deps: &app-deps
+  rabbitmq: {condition: service_healthy}
+  minio: {condition: service_healthy}
+  dynamodb: {condition: service_healthy}
+
 services:
   rabbitmq:
-    image: rabbitmq:3-management
-    ports:
-      - "5672:5672"
-      - "15672:15672"
+    image: ${RABBITMQ_IMAGE:-rabbitmq:4.1-management-alpine}
+    <<: *service
+    hostname: rabbitmq          # the data directory is named after the host
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-iot}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes: [rabbitmq-data:/var/lib/rabbitmq]
+    ports: ["127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    networks: [backend]
 
   minio:
-    image: minio/minio
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2025-09-07T16-13-09Z}
+    <<: *service
     command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-iotadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes: [minio-data:/data]
+    ports: ["127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [backend]
 
-  dynamodb-local:
-    image: amazon/dynamodb-local
-    ports:
-      - "8000:8000"
-    command: "-jar DynamoDBLocal.jar -sharedDb"
+  dynamodb:
+    image: ${DYNAMODB_IMAGE:-amazon/dynamodb-local:2.6.1}
+    <<: *service
+    user: root                  # the image's own user cannot write to a new named volume
+    command: -jar DynamoDBLocal.jar -sharedDb -dbPath /data
+    volumes: [dynamodb-data:/data]
+    healthcheck:                # an unsigned request answers 400, which proves the server is up
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000 | grep -q 400"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [backend]
 
   api:
+    image: ${REGISTRY:-ghcr.io/ravindu-vs/iot-aggregation-platform}/api:${TAG:-local}
     build:
       context: .
       dockerfile: api/Dockerfile
-    ports:
-      - "5000:5000"
+      args: {PYTHON_IMAGE: "${PYTHON_IMAGE:-python:3.12-slim}"}
+    <<: *hardened
     environment:
-      USE_LOCAL: "true"
-      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
-      MINIO_ENDPOINT: http://minio:9000
-      DYNAMO_ENDPOINT: http://dynamodb-local:8000
-      DYNAMO_TABLE: iot_data
-      MAX_JOB_RETRIES: "3"
-      RETRY_BACKOFF_SECONDS: "2"
-    depends_on:
-      - rabbitmq
-      - minio
-      - dynamodb-local
+      <<: *app-env
+      DEVICE_API_KEY: ${DEVICE_API_KEY:-}
+    depends_on: *app-deps
+    networks: [frontend, backend]
 
   worker:
+    image: ${REGISTRY:-ghcr.io/ravindu-vs/iot-aggregation-platform}/worker:${TAG:-local}
     build:
       context: .
       dockerfile: worker/Dockerfile
-    environment:
-      USE_LOCAL: "true"
-      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
-      MINIO_ENDPOINT: http://minio:9000
-      DYNAMO_ENDPOINT: http://dynamodb-local:8000
-      DYNAMO_TABLE: iot_data
-      MAX_JOB_RETRIES: "3"
-      RETRY_BACKOFF_SECONDS: "2"
-    depends_on:
-      - rabbitmq
-      - minio
-      - dynamodb-local
+      args: {PYTHON_IMAGE: "${PYTHON_IMAGE:-python:3.12-slim}"}
+    <<: *hardened
+    environment: *app-env
+    stop_grace_period: 20s
+    depends_on: *app-deps
+    networks: [backend]
 
   frontend:
+    image: ${REGISTRY:-ghcr.io/ravindu-vs/iot-aggregation-platform}/frontend:${TAG:-local}
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    ports:
-      - "8080:80"
+      context: frontend
+      args: {NGINX_IMAGE: "${NGINX_IMAGE:-nginxinc/nginx-unprivileged:1.28-alpine}"}
+    <<: *hardened
+    tmpfs: [/tmp, "/etc/nginx/conf.d:uid=101,gid=101"]
+    # The only public entry point. BIND_ADDR=0.0.0.0 lets sensor boards on the LAN post to /api/data.
+    ports: ["${BIND_ADDR:-127.0.0.1}:${HTTP_PORT:-8080}:8080"]
     depends_on:
-      - api
+      api: {condition: service_healthy}
+    networks: [frontend]
+
+  simulator:                    # two simulated sensor boards, for a demo without hardware
+    image: ${REGISTRY:-ghcr.io/ravindu-vs/iot-aggregation-platform}/api:${TAG:-local}
+    profiles: [simulator]
+    <<: *hardened
+    command: [python, scripts/simulate_sensors.py]
+    environment: {DEVICE_API_KEY: "${DEVICE_API_KEY:-}"}
+    healthcheck: {disable: true}
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [frontend]
+
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.5.0}
+    profiles: [monitoring]
+    <<: *service
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    networks: [backend, monitoring]
+
+  alertmanager:
+    image: ${ALERTMANAGER_IMAGE:-prom/alertmanager:v0.28.1}
+    profiles: [monitoring]
+    <<: *service
+    command: [--config.file=/etc/alertmanager/alertmanager.yml, --storage.path=/alertmanager]
+    volumes:
+      - ./monitoring/alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    ports: ["127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/ready"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    networks: [monitoring]
+
+  loki:
+    image: ${LOKI_IMAGE:-grafana/loki:3.5.5}
+    profiles: [monitoring]
+    <<: *service
+    command: [-config.file=/etc/loki/loki.yml]
+    volumes:
+      - ./monitoring/loki:/etc/loki:ro
+      - loki-data:/loki
+    networks: [monitoring]
+
+  alloy:                        # reads every container's log through the Docker API and sends it to Loki
+    image: ${ALLOY_IMAGE:-grafana/alloy:v1.11.0}
+    profiles: [monitoring]
+    <<: *service
+    command: [run, --storage.path=/var/lib/alloy/data, /etc/alloy/config.alloy]
+    environment: {LOG_PROJECT: "${COMPOSE_PROJECT_NAME:-iot-platform}"}
+    volumes:
+      - ./monitoring/alloy:/etc/alloy:ro
+      - alloy-data:/var/lib/alloy/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      loki: {condition: service_started}
+    networks: [monitoring]
+
+  grafana:
+    image: ${GRAFANA_IMAGE:-grafana/grafana:12.2.1}
+    profiles: [monitoring]
+    <<: *service
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+    networks: [monitoring]
+
+networks:
+  frontend: {}
+  backend: {}
+  monitoring: {}
+
+volumes:
+  rabbitmq-data: {}
+  minio-data: {}
+  dynamodb-data: {}
+  prometheus-data: {}
+  alertmanager-data: {}
+  loki-data: {}
+  alloy-data: {}
+  grafana-data: {}

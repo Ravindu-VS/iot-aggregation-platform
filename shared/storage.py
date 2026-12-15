@@ -11,6 +11,7 @@ except ImportError:
     boto3 = None
 
 try:
+    import urllib3
     from minio import Minio
 except ImportError:
     Minio = None
@@ -45,6 +46,8 @@ def _get_minio_client():
             access_key=MINIO_ACCESS_KEY,
             secret_key=MINIO_SECRET_KEY,
             secure=False,
+            # The default read timeout is five minutes
+            http_client=urllib3.PoolManager(timeout=urllib3.Timeout(connect=2, read=5), retries=urllib3.Retry(1)),
         )
         return client
     except Exception as exc:

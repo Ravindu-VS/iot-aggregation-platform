@@ -787,7 +787,7 @@ function renderHistoryTable(records) {
       </td>
       <td>
         <div class="table-actions">
-          <button class="btn btn-small btn-secondary" onclick="viewDetailSummary('${record.data_id}')">
+          <button class="btn btn-small btn-secondary" data-detail-id="${esc(record.data_id)}">
             View Summary
           </button>
         </div>
@@ -797,6 +797,11 @@ function renderHistoryTable(records) {
     )
     .join('');
 }
+
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-detail-id]');
+  if (button) viewDetailSummary(button.dataset.detailId);
+});
 
 function viewDetailSummary(dataId) {
   switchToSection('analytics');

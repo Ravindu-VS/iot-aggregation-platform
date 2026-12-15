@@ -1,0 +1,71 @@
+groups:
+  - name: availability
+    rules:
+      - alert: ApiDown
+        expr: (count(up{job="api"} == 1) or vector(0)) == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: No API instance answers
+          action: "docker compose ps api; docker compose logs --tail 50 api"
+      - alert: WorkerDown
+        expr: (sum(iot_worker_connected) or vector(0)) == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: No worker is consuming the queue
+          action: "Readings are still accepted and wait in RabbitMQ. docker compose logs --tail 50 worker"
+      - alert: RabbitMQDown
+        expr: up{job="rabbitmq"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: RabbitMQ does not answer
+          action: "The API cannot accept readings. docker compose logs --tail 50 rabbitmq"
+
+  - name: quality
+    rules:
+      - alert: ApiErrorRateHigh
+        expr: |
+          sum(rate(iot_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(iot_http_requests_total[5m])) > 0.05
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of API requests fail"
+      - alert: ApiSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(iot_http_request_duration_seconds_bucket{route="/data"}[5m]))) > 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "95th percentile of POST /data is {{ $value | humanizeDuration }}"
+      - alert: QueueBacklog
+        expr: sum(rabbitmq_queue_messages_ready{queue="iot-jobs"}) > 500
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} readings are waiting"
+          action: "docker compose up -d --scale worker=3"
+      - alert: DeadLetteredJobs
+        expr: sum(rabbitmq_queue_messages_ready{queue="iot-jobs-dlq"}) > 0
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} job(s) failed every attempt"
+          action: "docker compose exec worker python scripts/replay_dlq.py --dry-run"
+      - alert: RawStorageFailing
+        expr: sum(increase(iot_raw_storage_failures_total[5m])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: Raw readings are not reaching object storage
+
+  - name: sensors
+    rules:
+      - alert: NoSensorReadings
+        # max_over_time: an API restart resets the gauge and must not hide silent sensors.
+        # > 0 keeps a new installation quiet until its first reading.
+        expr: time() - (max(max_over_time(iot_last_reading_timestamp_seconds[1d])) > 0) > 300
+        labels: {severity: warning}
+        annotations:
+          summary: "No sensor reading for {{ $value | humanizeDuration }}"
+          action: "Check power and Wi-Fi of the ESP8266 nodes"

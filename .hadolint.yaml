@@ -1,0 +1,2 @@
+ignored:
+  - DL3006  # the tag is in the ARG default

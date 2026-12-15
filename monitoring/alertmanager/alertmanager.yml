@@ -1,0 +1,15 @@
+# Alerts are grouped and visible at http://localhost:9093. To be notified, add a webhook, e-mail or Slack receiver here:
+# https://prometheus.io/docs/alerting/latest/configuration/#receiver
+route:
+  receiver: ui-only
+  group_by: [alertname]
+  group_wait: 10s
+  repeat_interval: 4h
+
+receivers:
+  - name: ui-only
+
+inhibit_rules:
+  # With the broker down, the worker alert only repeats the cause
+  - source_matchers: [alertname="RabbitMQDown"]
+    target_matchers: [alertname="WorkerDown"]

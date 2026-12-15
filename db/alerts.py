@@ -5,7 +5,7 @@ import threading
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from db.database import scan_all
+from db.database import _build_boto_kwargs, _dynamo_endpoint, _is_local_mode, scan_all
 
 try:
     import boto3
@@ -33,18 +33,6 @@ def _alert_states_table_name() -> str:
     return os.getenv("ALERT_STATES_TABLE", "iot_alert_states")
 
 
-def _aws_region() -> str:
-    return os.getenv("AWS_REGION", "us-east-1")
-
-
-def _dynamo_endpoint() -> str:
-    return os.getenv("DYNAMO_ENDPOINT", "http://dynamodb-local:8000")
-
-
-def _is_local_mode() -> bool:
-    return os.getenv("USE_LOCAL", "true").strip().lower() == "true"
-
-
 def _to_dynamo_value(value):
     if isinstance(value, float):
         return Decimal(str(value))
@@ -69,16 +57,6 @@ def _from_dynamo_value(value):
 
 def _using_in_memory() -> bool:
     return boto3 is None
-
-
-def _build_boto_kwargs() -> dict:
-    kwargs = {"region_name": _aws_region()}
-    endpoint = _dynamo_endpoint()
-    if _is_local_mode() and endpoint:
-        kwargs["endpoint_url"] = endpoint
-        kwargs["aws_access_key_id"] = os.getenv("AWS_ACCESS_KEY_ID", "fake")
-        kwargs["aws_secret_access_key"] = os.getenv("AWS_SECRET_ACCESS_KEY", "fake")
-    return kwargs
 
 
 def _get_table(name: str):

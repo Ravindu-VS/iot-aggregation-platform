@@ -1,54 +1,11 @@
-# Git files
-.git
-.gitignore
-
-# Node modules (if any)
-node_modules
-npm-debug.log
-
-# Python artifacts
-__pycache__
-*.pyc
-*.pyo
-*.egg-info
-.Python
-
-# IDEs
-.vscode
-.idea
-*.swp
-*.swo
-*~
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# Build artifacts
-dist
-build
-*.tar.gz
-
-# Documentation
-docs/
-*.md
-
-# Environment files
-.env
-.env.local
-.env.*.local
-
-# Test files
-test/
-tests/
-*.test.js
-coverage/
-
-# Logs
-logs/
-*.log
-
-# Temporary files
-tmp/
-temp/
-*.tmp
+# Deny by default: only what the images copy
+*
+!api
+!backend
+!db
+!shared
+!worker
+!scripts/replay_dlq.py
+!scripts/simulate_sensors.py
+**/__pycache__
+**/*.pyc

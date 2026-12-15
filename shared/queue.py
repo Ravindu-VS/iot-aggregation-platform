@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import time
+import warnings
 
 try:
     import boto3
@@ -32,6 +33,9 @@ from shared.config import (
 )
 
 SQS_MAX_DELAY_SECONDS = 900
+
+# Deprecated for pika 2.0 only; requirements pin 1.x, where it is the supported blocking client
+warnings.filterwarnings("ignore", message="BlockingConnection is deprecated")
 
 
 def connection_parameters() -> pika.URLParameters:

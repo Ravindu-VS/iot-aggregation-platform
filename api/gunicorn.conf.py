@@ -16,6 +16,7 @@ keepalive = 5
 worker_tmp_dir = "/dev/shm"  # noqa: S108 - the root filesystem is read-only
 accesslog = None  # the app writes one JSON line per request
 errorlog = "-"
+control_socket_disable = True  # not used, and there is no writable home directory for it
 
 
 def post_worker_init(worker):
