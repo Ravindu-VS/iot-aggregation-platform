@@ -140,7 +140,11 @@ services:
     <<: *hardened
     command: [python, scripts/simulate_sensors.py]
     environment: {DEVICE_API_KEY: "${DEVICE_API_KEY:-}"}
-    healthcheck: {disable: true}
+    healthcheck:                # not "disable: true": "docker compose up --wait" then exits with an error
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://api:5000/health/live', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     depends_on:
       api: {condition: service_healthy}
     networks: [frontend]
