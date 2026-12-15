@@ -176,31 +176,27 @@ async function loadDashboardData(options = {}) {
 }
 
 function updateStatistics(data = appState.allData) {
-  const stats = {
-    total: data.length,
-    pending: data.filter((d) => d.status === 'pending').length,
-    processing: data.filter((d) => d.status === 'processing').length,
-    done: data.filter((d) => d.status === 'done').length,
-    failed: data.filter((d) => d.status === 'failed').length,
-  };
+  const container = document.getElementById('statsGrid');
+  if (!container) return;
 
-  const totalSubmissions = document.getElementById('totalSubmissions');
-  const processingCount = document.getElementById('processingCount');
-  const completedCount = document.getElementById('completedCount');
-  const failedCount = document.getElementById('failedCount');
+  const now = Date.now();
+  const isRecent = (d) => now - new Date(d.timestamp).getTime() <= NODE_ONLINE_THRESHOLD_MS;
+  const nodes = new Set(data.map((d) => d.node_id).filter(Boolean));
+  const activeNodes = new Set(data.filter(isRecent).map((d) => d.node_id).filter(Boolean));
+  const waiting = data.filter((d) => d.status === 'pending' || d.status === 'processing').length;
+  const failed = data.filter((d) => d.status === 'failed').length;
 
-  if (totalSubmissions) {
-    totalSubmissions.textContent = stats.total;
-  }
-  if (processingCount) {
-    processingCount.textContent = stats.processing + stats.pending;
-  }
-  if (completedCount) {
-    completedCount.textContent = stats.done;
-  }
-  if (failedCount) {
-    failedCount.textContent = stats.failed;
-  }
+  container.innerHTML = [
+    { label: 'Readings', value: data.length, hint: 'Newest 1,000 at most' },
+    { label: 'Active nodes', value: activeNodes.size, hint: `of ${nodes.size} seen` },
+    { label: 'Being processed', value: waiting, hint: 'Waiting for the worker' },
+    { label: 'Failed', value: failed, hint: 'After every retry' },
+  ].map((tile) => `
+      <div class="stat-card">
+        <div class="stat-header"><h3>${tile.label}</h3></div>
+        <div class="stat-value">${tile.value}</div>
+        <div class="stat-change">${tile.hint}</div>
+      </div>`).join('');
 }
 
 function updateNodePanels(data = appState.allData) {
@@ -249,7 +245,7 @@ function updateNodePanels(data = appState.allData) {
           valueEl.textContent = value !== undefined && value !== null ? formatMetricValue(value) : '--';
         }
         if (trendEl) {
-          trendEl.textContent = latestRecord && isFresh ? 'Latest' : 'No data';
+          trendEl.textContent = latestRecord ? `Updated ${new Date(latestTimestamp).toLocaleTimeString()}` : 'No data';
         }
       });
     }
@@ -357,25 +353,30 @@ function renderCharts(data = appState.allData) {
     { chartKey: 'ethanolChart', label: 'Ethanol (ppm)', metricKey: 'ethanol', color: '#f43f5e' },
   ];
 
+  const inRange = filterRecordsByHistoryRange(data);
+
   metricConfigs.forEach((config) => {
-    const chartData = buildMetricHistorySeries(data, config.metricKey);
+    const points = buildMetricHistorySeries(inRange, config.metricKey);
     const ctx = document.getElementById(config.chartKey);
     if (!ctx) {
       return;
     }
 
-    if (appState.charts[config.chartKey]) {
-      appState.charts[config.chartKey].destroy();
+    const existing = appState.charts[config.chartKey];
+    if (existing) {
+      // Updated in place: a new chart every two seconds would flicker and lose the zoom
+      existing.data.datasets[0].data = points;
+      existing.update('none');
+      return;
     }
 
     appState.charts[config.chartKey] = new Chart(ctx, {
       type: 'line',
       data: {
-        labels: chartData.labels,
         datasets: [
           {
             label: config.label,
-            data: chartData.values,
+            data: points,
             borderColor: config.color,
             backgroundColor: `${config.color}22`,
             fill: true,
@@ -383,7 +384,7 @@ function renderCharts(data = appState.allData) {
             pointBackgroundColor: config.color,
             pointBorderColor: '#1e293b',
             pointBorderWidth: 2,
-            pointRadius: 3,
+            pointRadius: 2,
             pointHoverRadius: 5,
           },
         ],
@@ -435,8 +436,16 @@ function renderCharts(data = appState.allData) {
             },
           },
           x: {
+            // A real time axis: gaps in the data show as gaps
+            type: 'time',
+            time: {
+              tooltipFormat: 'PP HH:mm:ss',
+              displayFormats: { second: 'HH:mm:ss', minute: 'HH:mm', hour: 'HH:mm', day: 'd MMM' },
+            },
             ticks: {
               color: '#cbd5e1',
+              maxRotation: 0,
+              autoSkipPadding: 20,
             },
             grid: {
               color: '#334155',
@@ -449,26 +458,13 @@ function renderCharts(data = appState.allData) {
 }
 
 function buildMetricHistorySeries(data, metricKey) {
-  const series = [...data]
-    .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
-    .map((item) => {
-      const summary = item.summary?.[metricKey];
-      const value = summary?.latest ?? item.metrics?.[metricKey];
-      if (value === undefined || value === null) {
-        return null;
-      }
-
-      return {
-        timestamp: item.timestamp,
-        value: Number(value),
-      };
-    })
-    .filter(Boolean);
-
-  return {
-    labels: series.map((entry) => formatDateTime(entry.timestamp)),
-    values: series.map((entry) => entry.value),
-  };
+  return data
+    .map((item) => ({
+      x: new Date(item.timestamp).getTime(),
+      y: Number(item.summary?.[metricKey]?.latest ?? item.metrics?.[metricKey] ?? NaN),
+    }))
+    .filter((point) => !Number.isNaN(point.x) && !Number.isNaN(point.y))
+    .sort((a, b) => a.x - b.x);
 }
 
 // ============================================
@@ -810,36 +806,31 @@ function viewDetailSummary(dataId) {
 }
 
 function exportData() {
-  try {
-    const records = appState.allData;
-    const csv = [
-      ['Data ID', 'Sensor ID', 'Node ID', 'Status', 'Timestamp', 'Summary JSON'],
-      ...records.map((r) => [
-        r.data_id,
-        r.sensor_id,
-        r.node_id || '',
-        r.status,
-        r.timestamp,
-        r.summary ? JSON.stringify(r.summary) : '',
-      ]),
-    ]
-      .map((row) => row.map((cell) => `"${cell}"`).join(','))
-      .join('\n');
-
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `iot-data-export-${new Date().toISOString().split('T')[0]}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(url);
-
-    showToast('Success', 'Data exported to CSV', 'success');
-  } catch (error) {
-    showToast('Export Failed', error.message, 'error');
+  const records = appState.allData;
+  if (!records.length) {
+    showToast('Nothing to export', 'No readings have been loaded yet.', 'warning');
+    return;
   }
+
+  // One column per metric, so the file opens as a usable table in Excel
+  const metricNames = [...new Set(records.flatMap((r) => Object.keys(r.metrics || {})))].sort();
+  const rows = [
+    ['data_id', 'sensor_id', 'node_id', 'status', 'timestamp', ...metricNames],
+    ...records.map((r) => [
+      r.data_id, r.sensor_id, r.node_id, r.status, r.timestamp, ...metricNames.map((name) => r.metrics?.[name]),
+    ]),
+  ];
+  const csv = rows
+    .map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
+    .join('\r\n');
+
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `iot-readings-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  showToast('Exported', `${records.length} readings saved as CSV`, 'success');
 }
 
 function renderSummaryStats(summary) {

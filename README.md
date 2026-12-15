@@ -2,7 +2,7 @@
 
 ESP8266 boards send temperature, humidity, pressure and ethanol readings. The platform stores them, computes summaries
 in the background, raises threshold alerts and shows everything on a live dashboard. It runs with one command on a
-laptop, on Kubernetes, or serverless on AWS.
+laptop, on one server with HTTPS, on Kubernetes, or serverless on AWS.
 
 ![Dashboard](docs/dashboard.png)
 
@@ -74,6 +74,7 @@ Through nginx every path starts with `/api`.
 | CI/CD | [ci.yml](.github/workflows/ci.yml): lint, tests, secret and vulnerability scans, build, the full stack end to end, outage tests, Kubernetes deployment, then images to GHCR |
 | Monitoring | Prometheus with 9 alerts, a Grafana dashboard, JSON logs in Loki |
 | Kubernetes | Kustomize: probes, autoscaling, disruption budgets, network policies, ingress |
+| Server | [setup.sh](deploy/server/setup.sh): one command to HTTPS on an Ubuntu machine |
 | AWS | [SAM template](deploy/aws/template.yaml): API Gateway, Lambda, SQS with a dead-letter queue, DynamoDB, S3; [manual deployment](.github/workflows/deploy-aws.yml) without stored AWS keys |
 | Operations | [Runbook](docs/OPERATIONS.md) · [Security](docs/SECURITY.md) · [test evidence](docs/evidence/) |
 
@@ -83,7 +84,15 @@ cp deploy/kubernetes/overlays/local/secrets.env.example deploy/kubernetes/overla
 kubectl apply -k deploy/kubernetes/overlays/local        # then open http://iot.local
 ```
 
-**AWS** (AWS CLI, SAM CLI and Python 3.12; creates billable resources)
+**One server with HTTPS** (EC2, any Ubuntu VM, or on-premises)
+```
+sudo bash deploy/server/setup.sh iot.example.com
+```
+Installs Docker, creates the passwords, and starts everything behind Caddy, which gets and renews the certificate. The
+DNS name must already point at the server, with ports 80 and 443 open. [amplify.yml](amplify.yml) can host the dashboard
+on AWS Amplify instead.
+
+**AWS serverless** (AWS CLI, SAM CLI and Python 3.12; creates billable resources)
 ```
 powershell -ExecutionPolicy Bypass -File scripts/deploy_cloud.ps1 -DeviceApiKey <16 characters or more>
 ```
@@ -106,7 +115,8 @@ ruff check .
 
 ## Team
 
-Built as a Distributed Systems team project: [original repository](https://github.com/janithjay/iot-aggregation).
+Built as a Distributed Systems team project: [original repository](https://github.com/janithjay/iot-aggregation). This
+version also takes the dashboard tiles, time charts, CSV export and server deployment from Ravindu's own copy.
 
 | | |
 |---|---|
@@ -114,4 +124,4 @@ Built as a Distributed Systems team project: [original repository](https://githu
 | Randeepa Ariyawansa | Backend |
 | Hiruni | API |
 | Gimhani | Database |
-| Ravindu Vinusha Rathnayaka | Frontend; later the DevOps layer and fixes in this version |
+| Ravindu Vinusha Rathnayaka | Frontend, server deployment; later the DevOps layer and fixes in this version |

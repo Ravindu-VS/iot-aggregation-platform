@@ -44,6 +44,7 @@ jobs:
           "$RUNNER_TEMP/bin/actionlint" -color
           "$RUNNER_TEMP/bin/hadolint" api/Dockerfile worker/Dockerfile frontend/Dockerfile
           "$RUNNER_TEMP/bin/gitleaks" git . --no-banner
+          shellcheck deploy/server/setup.sh
       - name: Compose, Prometheus, Alertmanager
         run: |
           cp .env.example .env && docker compose config --quiet
@@ -111,12 +112,17 @@ jobs:
           for uid in prometheus loki; do
             curl -fsS -u "$auth" "localhost:3000/api/datasources/uid/$uid/health" | jq -e '.status == "OK"'
           done
+      - name: HTTPS profile
+        run: |
+          docker compose --profile https up -d --wait caddy
+          sleep 5
+          curl -fsSk https://localhost/api/health/ready | jq -e '.status == "ok"'
       - name: Outages must not lose readings
         run: python3 scripts/recovery_test.py
       - name: Container logs
         if: failure()
         run: docker compose ps -a && docker compose logs --no-color --tail 80
-      - run: docker compose down -v
+      - run: docker compose --profile "*" down -v
         if: always()
       - name: Image scan (fails on a critical vulnerability that has a fix)
         run: |

@@ -16,7 +16,8 @@
 - One key is shared by all boards, so a lost board means changing the key on every one.
 - The firmware encrypts its traffic but does not verify the server certificate (`setInsecure`), so it would not notice
   an impostor server. Pin the CA certificate with `setTrustAnchors` before using it outside a trusted network.
-- Docker Compose serves plain HTTP. Use a TLS proxy such as Caddy or Traefik for anything beyond the local network.
+- Without the `https` profile, Docker Compose serves plain HTTP. Use `deploy/server/setup.sh` for anything beyond the
+  local network.
 - Alloy reads the Docker socket, which is equivalent to root on the host. Leave out the `monitoring` profile where that
   is not acceptable.
 - MinIO no longer publishes community images, so the pinned version will not get security updates.

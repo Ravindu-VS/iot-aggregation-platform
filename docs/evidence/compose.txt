@@ -1,18 +1,19 @@
-# Docker Compose run, 2026-12-15 08:11 UTC
+# Docker Compose run, 2026-12-15 08:25 UTC
 
 $ docker compose ps
 SERVICE        STATUS
-alertmanager   Up 3 minutes (healthy)
-alloy          Up 3 minutes
-api            Up About a minute (healthy)
-dynamodb       Up 3 minutes (healthy)
+alertmanager   Up 2 minutes (healthy)
+alloy          Up 2 minutes
+api            Up 2 minutes (healthy)
+caddy          Up 19 seconds
+dynamodb       Up 2 minutes (healthy)
 frontend       Up 2 minutes (healthy)
-loki           Up 3 minutes
-minio          Up 3 minutes (healthy)
-prometheus     Up 3 minutes (healthy)
-rabbitmq       Up 3 minutes (healthy)
-simulator      Up About a minute
-worker         Up About a minute (healthy)
+loki           Up 2 minutes
+minio          Up 2 minutes (healthy)
+prometheus     Up 2 minutes (healthy)
+rabbitmq       Up 2 minutes (healthy)
+simulator      Up 2 minutes
+worker         Up 2 minutes (healthy)
 
 $ python scripts/smoke_test.py
 ok    dashboard is served
@@ -38,7 +39,7 @@ ok    Dead-lettered jobs: 1 series
 ok    Failed requests (5 min): 1 series
 ok    Readings accepted: 1 series
 ok    Jobs by outcome: 1 series
-ok    Threshold alerts raised: 1 series
+ok    Threshold alerts raised: 0 series
 ok    Requests by status: 2 series
 ok    POST /data latency: 1 series
 ok    POST /data latency: 1 series
@@ -48,7 +49,7 @@ ok    Job duration: 1 series
 ok    Job duration: 1 series
 ok    Memory: 2 series
 ok    CPU: 2 series
-ok    Warnings and errors: 4 series
+ok    Warnings and errors: 1 series
 
 Every dashboard query works
 

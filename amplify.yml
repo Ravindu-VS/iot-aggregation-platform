@@ -1,0 +1,13 @@
+# Optional: host only the dashboard on AWS Amplify. The API stays on your server (deploy/server) or on AWS (deploy/aws).
+# Set the environment variable IOT_API_BASE_URL in the Amplify console, for example https://iot.example.com/api
+version: 1
+frontend:
+  phases:
+    build:
+      commands:
+        - test -n "$IOT_API_BASE_URL"
+        - echo "window.IOT_API_BASE_URL = '$IOT_API_BASE_URL';" > frontend/config.js
+        - rm -f frontend/Dockerfile frontend/nginx.conf.template frontend/README.md
+  artifacts:
+    baseDirectory: frontend
+    files: ['**/*']

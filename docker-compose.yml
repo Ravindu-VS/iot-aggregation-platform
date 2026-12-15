@@ -5,7 +5,7 @@
 #   docker compose ps          # every service shows (healthy)
 #
 # Profiles (COMPOSE_PROFILES in .env): "monitoring" adds Prometheus, Alertmanager, Loki and Grafana; "simulator" adds
-# two simulated sensor boards.
+# two simulated sensor boards; "https" adds Caddy with a certificate for DOMAIN.
 
 name: iot-platform
 
@@ -122,6 +122,19 @@ services:
       api: {condition: service_healthy}
     networks: [frontend]
 
+  caddy:                        # HTTPS for a public server; see deploy/server/setup.sh
+    image: ${CADDY_IMAGE:-caddy:2-alpine}
+    profiles: [https]
+    <<: *service
+    environment: {DOMAIN: "${DOMAIN:-localhost}"}
+    volumes:
+      - ./deploy/server/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data        # certificates
+    ports: ["80:80", "443:443"]
+    depends_on:
+      frontend: {condition: service_healthy}
+    networks: [frontend]
+
   simulator:                    # two simulated sensor boards, for a demo without hardware
     image: ${REGISTRY:-ghcr.io/ravindu-vs/iot-aggregation-platform}/api:${TAG:-local}
     profiles: [simulator]
@@ -227,3 +240,4 @@ volumes:
   loki-data: {}
   alloy-data: {}
   grafana-data: {}
+  caddy-data: {}

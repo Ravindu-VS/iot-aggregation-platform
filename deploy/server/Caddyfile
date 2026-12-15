@@ -1,0 +1,6 @@
+# Gets and renews the Let's Encrypt certificate by itself, and redirects HTTP to HTTPS
+{$DOMAIN} {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy frontend:8080
+}
