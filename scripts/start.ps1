@@ -8,7 +8,8 @@ function New-Secret {
     -join ($bytes | ForEach-Object { $_.ToString('x2') })
 }
 
-docker info *> $null
+# Through cmd: Windows PowerShell 5.1 treats a redirected warning as an error and would stop here
+cmd /c 'docker info >nul 2>nul'
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Docker is not running. Start Docker Desktop, wait until it says 'Engine running', then run this again." -ForegroundColor Yellow
     exit 1
