@@ -653,7 +653,7 @@ def test_all_endpoints_return_json(client):
 @patch("api.app.ingest_sensor_payload")
 @patch("api.app.get_summary_by_id")
 def test_full_workflow_simulation(
-    mock_get_summary, mock_ingest, mock_publish, client, valid_sensor_payload, 
+    mock_get_summary, mock_ingest, mock_publish, client, valid_sensor_payload,
     mock_record, mock_completed_record
 ):
     """

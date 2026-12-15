@@ -13,7 +13,7 @@
 # Base exception for all backend errors.
 # Any unexpected failure in the service layer raises this.
 class BackendError(Exception):
-    
+
     def __init__(self, message: str = "An unexpected backend error occurred"):
         self.message = message
         super().__init__(self.message)
@@ -22,7 +22,7 @@ class BackendError(Exception):
 # Raised when the incoming sensor payload fails validation checks.
 # e.g. missing sensor_id, non-numeric values, empty metrics dict.
 class ValidationError(BackendError):
-   
+
 
     def __init__(self, message: str = "Payload validation failed"):
         super().__init__(message)
@@ -31,7 +31,7 @@ class ValidationError(BackendError):
 # Raised when a data_id lookup returns no record from the database.
 # The API translates this into an HTTP 404 response.
 class RecordNotFoundError(BackendError):
-   
+
 
     def __init__(self, data_id: str):
         self.data_id = data_id

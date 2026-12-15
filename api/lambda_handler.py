@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import json
 import logging
 from typing import Any
@@ -8,8 +9,14 @@ from urllib.parse import unquote
 
 from backend.exceptions import BackendError, RecordNotFoundError, ValidationError
 from backend.services import get_summary_by_id, ingest_sensor_payload, list_uploads
-from db.alerts import clear_alert, create_alert_states_table_if_not_exists, create_alerts_table_if_not_exists, list_alerts
+from db.alerts import (
+    clear_alert,
+    create_alert_states_table_if_not_exists,
+    create_alerts_table_if_not_exists,
+    list_alerts,
+)
 from db.database import create_table_if_not_exists
+from shared.config import DEVICE_API_KEY
 from shared.queue import publish_job
 
 logger = logging.getLogger(__name__)
@@ -23,7 +30,7 @@ def _json_response(status_code: int, payload: Any) -> dict:
         "headers": {
             "Content-Type": "application/json",
             "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Headers": "Content-Type,Authorization",
+            "Access-Control-Allow-Headers": "Content-Type,Authorization,X-API-Key",
             "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
         },
         "body": json.dumps(payload),
@@ -74,19 +81,28 @@ def handler(event, context):
             return _json_response(200, {"status": "ok"})
 
         if path == "/data" and method == "POST":
-            body = _decode_body(event)
+            headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+            if DEVICE_API_KEY and not hmac.compare_digest(
+                (headers.get("x-api-key") or "").encode(), DEVICE_API_KEY.encode()
+            ):
+                return _json_response(401, {"error": "missing or invalid X-API-Key"})
+            try:
+                body = _decode_body(event)
+            except ValueError as exc:
+                raise ValidationError("Body must be valid JSON") from exc
             record = ingest_sensor_payload(body)
 
-            publish_job(
-                {
-                    "data_id": record["data_id"],
-                    "sensor_id": record.get("sensor_id"),
-                    "node_id": record.get("node_id"),
-                    "object_key": record.get("object_key"),
-                    "metrics": record.get("metrics", {}),
-                    "retry_count": 0,
-                }
-            )
+            job = {
+                "data_id": record["data_id"],
+                "sensor_id": record.get("sensor_id"),
+                "node_id": record.get("node_id"),
+                "object_key": record.get("object_key"),
+                "metrics": record.get("metrics", {}),
+                "retry_count": 0,
+            }
+            if not job["metrics"] and body.get("values"):
+                job["values"] = body["values"]
+            publish_job(job)
 
             return _json_response(202, {"data_id": record["data_id"], "status": record.get("status", "pending")})
 
@@ -97,7 +113,8 @@ def handler(event, context):
             return _json_response(200, get_summary_by_id(data_id))
 
         if path == "/list" and method == "GET":
-            return _json_response(200, {"data": list_uploads()})
+            records = sorted(list_uploads(), key=lambda r: r.get("timestamp") or "", reverse=True)
+            return _json_response(200, {"data": records[:1000]})
 
         if path == "/alerts" and method == "GET":
             return _json_response(200, {"data": list_alerts(active_only=True)})
@@ -119,6 +136,6 @@ def handler(event, context):
         return _json_response(404, {"error": "not found"})
     except BackendError as exc:
         return _json_response(500, {"error": str(exc)})
-    except Exception as exc:
+    except Exception:
         logger.exception("Unhandled API error")
-        return _json_response(500, {"error": f"internal server error: {exc}"})
+        return _json_response(500, {"error": "internal server error"})

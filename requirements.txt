@@ -1,3 +1,2 @@
-flask==2.3.3
-boto3==1.34.0
-pika==1.3.2
+# AWS Lambda bundle (deploy/aws/template.yaml packages the repository root). Containers use api/ and worker/.
+boto3==1.45.0

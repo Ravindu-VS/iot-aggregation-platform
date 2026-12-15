@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-
 # models.py — Data models for the backend layer
 #
 # We use Python dataclasses to define structured, immutable data containers.
@@ -57,7 +56,7 @@ class MetricSummary:
     max_value: float
     avg_value: float
     count: int          # number of readings aggregated
-    
+
     def to_dict(self) -> dict:
         """Convert metric summary to dictionary for JSON serialization."""
         return {
@@ -75,5 +74,5 @@ class MetricSummary:
 # Format: "raw/<SENSOR_ID>/<DATA_ID>.json"
 # Example: "raw/DHT22-01/550e8400-e29b-41d4-a716-446655440000.json"
 def generate_object_key(sensor_id: str, data_id: str) -> str:
-   
+
     return f"raw/{sensor_id}/{data_id}.json"

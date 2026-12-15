@@ -137,13 +137,15 @@ def test_handle_job_failure_requeues_before_max_retry(mock_publish_job):
     mock_publish_job.assert_called_once()
 
 
+@patch("worker.worker.publish_dead_letter")
 @patch("worker.worker.mark_failed")
 @patch("worker.worker.publish_job")
-def test_handle_job_failure_marks_failed_after_retries(mock_publish_job, mock_mark_failed):
+def test_handle_job_failure_marks_failed_after_retries(mock_publish_job, mock_mark_failed, mock_dead_letter):
     result = handle_job_failure({"data_id": "abc", "values": [1], "retry_count": 99}, RuntimeError("boom"))
     assert result == "failed"
     mock_publish_job.assert_not_called()
     mock_mark_failed.assert_called_once_with("abc")
+    assert mock_dead_letter.call_args[0][0]["last_error"] == "boom"
 
 
 @patch("worker.worker.process_job")

@@ -1,0 +1,21 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "S", "UP"]
+ignore = [
+    "S104",   # binding to 0.0.0.0 is intended inside containers
+    "E402",   # entry points extend sys.path before importing the project
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501", "W293", "F401", "I001"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = ["integration: needs RabbitMQ at RABBITMQ_URL"]
+
+[tool.coverage.run]
+source = ["api", "backend", "db", "shared", "worker"]

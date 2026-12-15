@@ -2,7 +2,7 @@ import json
 import logging
 from typing import Any
 
-from backend.exceptions import BackendError, RecordNotFoundError, ValidationError
+from backend.exceptions import RecordNotFoundError, ValidationError
 from worker.worker import handle_job_failure, parse_job_message, process_job
 
 logger = logging.getLogger("worker_lambda")
@@ -38,11 +38,8 @@ def handler(event, context):
             logger.error("Dropping invalid/unresolvable job: %s", exc)
         except Exception as exc:
             logger.exception("Unexpected worker error while processing message")
-            try:
-                if payload is None:
-                    payload = parse_job_message(_to_bytes(body))
-                handle_job_failure(payload, exc)
-            except Exception as inner_exc:
-                logger.exception("Failed to handle job failure for message: %s", inner_exc)
+            # If this raises too, the invocation fails and SQS delivers the message again (BatchSize is 1);
+            # the queue's redrive policy moves it to the dead-letter queue after five deliveries.
+            handle_job_failure(payload, exc)
 
     return {"statusCode": 200, "body": json.dumps({"processed": len(records)})}

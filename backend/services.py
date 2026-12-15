@@ -3,6 +3,10 @@ from __future__ import annotations
 import uuid
 from statistics import mean
 
+from backend.exceptions import BackendError, RecordNotFoundError, ValidationError
+from backend.models import SensorSummary, generate_object_key
+from backend.validators import normalize_sensor_payload, validate_sensor_payload
+
 # Import database CRUD functions from the DB layer
 from db.database import (
     get_record,
@@ -11,12 +15,7 @@ from db.database import (
     update_record_status,
     update_record_summary,
 )
-
-from backend.exceptions import BackendError, RecordNotFoundError, ValidationError
-from backend.models import SensorSummary, generate_object_key
-from backend.validators import normalize_sensor_payload, validate_sensor_payload
 from shared.storage import store_raw_payload
-
 
 # services.py — Core business logic (the "brain" of the backend)
 #
@@ -38,7 +37,7 @@ from shared.storage import store_raw_payload
 def ingest_sensor_payload(payload: dict) -> dict:
     """
     Full ingestion pipeline. Called by POST /data in the API.
-    
+
     Steps:
       1. Validate the raw payload (reject bad input early)
       2. Normalize it (clean IDs, unify formats)
@@ -47,7 +46,7 @@ def ingest_sensor_payload(payload: dict) -> dict:
       5. Insert record into DynamoDB with status="pending"
       6. Fetch and return the newly created record
     """
-    
+
     # Step 1 – validate (raises ValidationError if payload is bad)
     validate_sensor_payload(payload)
 
@@ -220,7 +219,7 @@ def compute_summary(values: list[float]) -> dict:
     """
     Compute min, max, avg, count for a list of numeric values.
     Used for legacy value-list payloads.
-    
+
     Example: [20.5, 21.0, 22.3] → {"min": 20.5, "max": 22.3, "avg": 21.2667, "count": 3}
     """
     if not isinstance(values, list) or len(values) == 0:
@@ -239,18 +238,18 @@ def compute_metrics_summary(metrics: dict[str, float], node_id: str) -> dict:
     """
     Compute per-metric summaries from a metrics dictionary.
     Used for the newer metrics-based payloads.
-    
+
     Example input:  {"temperature": 35.2, "humidity": 72.5}, node_id="NODE_TH"
     Example output: {
         "temperature": {"node_id": "NODE_TH", "latest": 35.2, "count": 1},
         "humidity":    {"node_id": "NODE_TH", "latest": 72.5, "count": 1}
     }
-    
+
     For single-reading payloads, we store the latest value and count=1.
     """
     if not isinstance(metrics, dict) or len(metrics) == 0:
         return {}
-    
+
     summary = {}
     for metric_name, value in metrics.items():
         if isinstance(value, (int, float)):
@@ -259,7 +258,7 @@ def compute_metrics_summary(metrics: dict[str, float], node_id: str) -> dict:
                 "latest": float(value),
                 "count": 1,
             }
-    
+
     return summary
 
 

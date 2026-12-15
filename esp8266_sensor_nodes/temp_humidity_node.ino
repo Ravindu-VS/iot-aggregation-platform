@@ -11,8 +11,16 @@ const char* WIFI_PASSWORD = "Your_WiFi_Password";
 
 const char* API_PATH = "/data";
 
+// Written by scripts/deploy_cloud.ps1; not in git because it belongs to one deployment.
+#if __has_include("cloud_endpoint.h")
+#include "cloud_endpoint.h"
+#endif
 #ifndef CLOUD_API_BASE_URL
-#define CLOUD_API_BASE_URL "https://<api-id>.execute-api.<region>.amazonaws.com/Prod/data"
+#define CLOUD_API_BASE_URL "https://<api-id>.execute-api.<region>.amazonaws.com/Prod"
+#endif
+// Must match DEVICE_API_KEY on the server. Leave empty when the server has none.
+#ifndef DEVICE_API_KEY
+#define DEVICE_API_KEY ""
 #endif
 
 // Node identity
@@ -48,7 +56,7 @@ bool publishMetrics(float temperature, float humidity) {
   }
 
   std::unique_ptr<BearSSL::WiFiClientSecure> client(new BearSSL::WiFiClientSecure);
-  client->setInsecure();
+  client->setInsecure();  // encrypted, but the server certificate is not verified (docs/SECURITY.md)
   HTTPClient http;
 
   String url = String(CLOUD_API_BASE_URL) + API_PATH;
@@ -60,6 +68,7 @@ bool publishMetrics(float temperature, float humidity) {
   }
 
   http.addHeader("Content-Type", "application/json");
+  if (strlen(DEVICE_API_KEY) > 0) http.addHeader("X-API-Key", DEVICE_API_KEY);
 
   String body = String("{") +
     "\"node_id\":\"" + NODE_ID + "\"," +
@@ -96,6 +105,7 @@ bool publishMetrics(float temperature, float humidity) {
       return false;
     }
     http.addHeader("Content-Type", "application/json");
+  if (strlen(DEVICE_API_KEY) > 0) http.addHeader("X-API-Key", DEVICE_API_KEY);
   }
 
   Serial.print("POST code: ");

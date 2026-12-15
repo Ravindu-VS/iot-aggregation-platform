@@ -1,23 +1,25 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+import threading
+from datetime import UTC, datetime
 from decimal import Decimal
 
 try:
     import boto3
+    from botocore.config import Config
     from botocore.exceptions import ClientError
 except ImportError:
     boto3 = None
+    Config = None
     ClientError = Exception
 
 _IN_MEMORY_STORE: dict[str, dict] = {}
-_table = None
-_table_signature: tuple[str, bool, str] | None = None
+_local = threading.local()  # boto3 resources are not thread safe: one table handle per thread
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _to_dynamo_value(value):
@@ -73,15 +75,34 @@ def _build_boto_kwargs() -> dict:
 
 
 def _get_table():
-    global _table, _table_signature
     if _using_in_memory():
         return None
     signature = (_table_name(), _is_local_mode(), _dynamo_endpoint())
-    if _table is None or _table_signature != signature:
-        dynamodb = boto3.resource("dynamodb", **_build_boto_kwargs())
-        _table = dynamodb.Table(_table_name())
-        _table_signature = signature
-    return _table
+    if getattr(_local, "signature", None) != signature:
+        session = boto3.session.Session()
+        _local.table = session.resource("dynamodb", **_build_boto_kwargs()).Table(_table_name())
+        _local.signature = signature
+    return _local.table
+
+
+def scan_all(table) -> list[dict]:
+    """Read every page: one DynamoDB scan call stops at 1 MB."""
+    items, kwargs = [], {}
+    while True:
+        response = table.scan(**kwargs)
+        items.extend(response.get("Items", []))
+        if "LastEvaluatedKey" not in response:
+            return items
+        kwargs["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+
+
+def check_database() -> None:
+    """Readiness probe: raise if the table cannot be reached."""
+    if _using_in_memory():
+        return
+    kwargs = _build_boto_kwargs()
+    kwargs["config"] = Config(connect_timeout=2, read_timeout=2, retries={"max_attempts": 0})
+    boto3.client("dynamodb", **kwargs).describe_table(TableName=_table_name())
 
 
 def create_table_if_not_exists() -> bool:
@@ -108,7 +129,7 @@ def create_table_if_not_exists() -> bool:
 def insert_record(data_id: str, sensor_id: str, node_id: str, object_key: str, metrics: dict = None):
     if metrics is None:
         metrics = {}
-    
+
     item = {
         "data_id": data_id,
         "sensor_id": sensor_id,
@@ -170,5 +191,4 @@ def list_records():
     if _using_in_memory():
         return list(_IN_MEMORY_STORE.values())
 
-    response = _get_table().scan()
-    return [_from_dynamo_value(item) for item in response.get("Items", [])]
+    return [_from_dynamo_value(item) for item in scan_all(_get_table())]

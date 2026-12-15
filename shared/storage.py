@@ -1,5 +1,6 @@
 """MinIO S3-compatible object storage helper for raw sensor data."""
 
+import io
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ except ImportError:
     Minio = None
 
 from shared.config import AWS_REGION, BUCKET_NAME, is_local_mode
+from shared.observability import STORAGE_FAILURES
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +38,7 @@ def _get_minio_client():
     if Minio is None:
         logger.warning("MinIO library not available; object storage disabled")
         return None
-    
+
     try:
         client = Minio(
             MINIO_ENDPOINT.replace("http://", "").replace("https://", ""),
@@ -58,7 +60,7 @@ def ensure_bucket_exists():
     client = _get_minio_client()
     if client is None:
         return False
-    
+
     try:
         if not client.bucket_exists(BUCKET_NAME):
             client.make_bucket(BUCKET_NAME)
@@ -72,11 +74,11 @@ def ensure_bucket_exists():
 def store_raw_payload(object_key: str, payload: dict) -> bool:
     """
     Store raw sensor payload to object storage.
-    
+
     Args:
         object_key: Path where to store (e.g., 'raw/NODE_TH/data-id.json')
         payload: Sensor payload data
-    
+
     Returns:
         True if stored successfully, False otherwise
     """
@@ -92,13 +94,14 @@ def store_raw_payload(object_key: str, payload: dict) -> bool:
             client.put_object(
                 BUCKET_NAME,
                 object_key,
-                data,
+                io.BytesIO(data),  # the client needs a stream, not bytes
                 length=len(data),
                 content_type="application/json",
             )
             logger.info(f"Stored raw payload to {BUCKET_NAME}/{object_key}")
             return True
         except Exception as exc:
+            STORAGE_FAILURES.inc()
             logger.error(f"Failed to store object {object_key}: {exc}")
             return False
 
@@ -111,6 +114,7 @@ def store_raw_payload(object_key: str, payload: dict) -> bool:
         logger.info(f"Stored raw payload to s3://{BUCKET_NAME}/{object_key}")
         return True
     except Exception as exc:
+        STORAGE_FAILURES.inc()
         logger.error(f"Failed to store object {object_key} in S3: {exc}")
         return False
 
@@ -118,10 +122,10 @@ def store_raw_payload(object_key: str, payload: dict) -> bool:
 def fetch_raw_payload(object_key: str) -> dict | None:
     """
     Fetch raw sensor payload from object storage.
-    
+
     Args:
         object_key: Path to fetch
-    
+
     Returns:
         Parsed payload dict, or None on error
     """
@@ -133,8 +137,11 @@ def fetch_raw_payload(object_key: str) -> dict | None:
 
         try:
             response = client.get_object(BUCKET_NAME, object_key)
-            data = response.read().decode("utf-8")
-            return json.loads(data)
+            try:
+                return json.loads(response.read())
+            finally:
+                response.close()
+                response.release_conn()  # otherwise every fetch leaks a connection
         except Exception as exc:
             logger.error(f"Failed to fetch object {object_key}: {exc}")
             return None

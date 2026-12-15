@@ -4,6 +4,13 @@
 
 // Configuration
 const API_BASE_URL = window.IOT_API_BASE_URL || '/api';
+
+/** Escape a value before it goes into innerHTML: sensor ids and messages come from devices. */
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
 const AUTO_REFRESH_INTERVAL = 2000; // 2 seconds
 const STATUS_REFRESH_INTERVAL = 1000; // 1 second local UI refresh
 const NODE_ONLINE_THRESHOLD_MS = 15000;
@@ -279,13 +286,13 @@ function renderAlerts(alerts = appState.alerts) {
       (alert) => `
       <div class="alert-item">
         <div>
-          <div class="alert-title">${alert.node_id} · ${alert.metric}</div>
-          <div class="alert-message">${alert.message}</div>
+          <div class="alert-title">${esc(alert.node_id)} · ${esc(alert.metric)}</div>
+          <div class="alert-message">${esc(alert.message)}</div>
           <div class="alert-time">${formatDateTime(alert.timestamp)}</div>
         </div>
         <div class="alert-actions">
           <div class="alert-value">${Number(alert.value).toFixed(2)}</div>
-          <button type="button" class="btn btn-small btn-secondary clear-alert-btn" data-alert-id="${alert.alert_id}">Clear</button>
+          <button type="button" class="btn btn-small btn-secondary clear-alert-btn" data-alert-id="${esc(alert.alert_id)}">Clear</button>
         </div>
       </div>
     `
@@ -334,9 +341,9 @@ function updateActivityFeed(data = appState.allData) {
       <div class="activity-item">
         <div class="activity-time">${formatTime(item.timestamp)}</div>
         <div class="activity-text">
-          <strong>${item.sensor_id || 'Unknown sensor'}</strong> (${item.node_id || 'Unknown node'}) • ${truncateId(item.data_id)}
+          <strong>${esc(item.sensor_id || 'Unknown sensor')}</strong> (${esc(item.node_id || 'Unknown node')}) • ${esc(truncateId(item.data_id))}
         </div>
-        <div class="activity-status ${getStatusClass(item.status)}">${item.status || 'unknown'}</div>
+        <div class="activity-status ${getStatusClass(item.status)}">${esc(item.status || 'unknown')}</div>
       </div>
     `)
     .join('');
@@ -567,7 +574,7 @@ function renderAnalyticsMetricRows(records) {
       if (stats24h.count === 0 && stats60m.count === 0 && latest === null) {
         return `
           <tr>
-            <td>${metric.label}</td>
+            <td>${esc(metric.label)}</td>
             <td colspan="6" style="color: var(--text-tertiary);">No recent data</td>
           </tr>
         `;
@@ -575,7 +582,7 @@ function renderAnalyticsMetricRows(records) {
 
       return `
         <tr>
-          <td>${metric.label}</td>
+          <td>${esc(metric.label)}</td>
           <td>${formatMetricValue(latest)}</td>
           <td>${formatMetricValue(stats60m.avg)}</td>
           <td>${formatMetricValue(stats24h.avg)}</td>
@@ -617,14 +624,14 @@ function renderAnalyticsNodeCards(records) {
           );
           const stats = summarizeValues(values);
           if (stats.count === 0) return null;
-          return `<span>${metricKey}: ${formatMetricValue(stats.avg)} avg</span>`;
+          return `<span>${esc(metricKey)}: ${formatMetricValue(stats.avg)} avg</span>`;
         })
         .filter(Boolean)
         .join('');
 
       return `
         <div class="analytics-node-card">
-          <div class="analytics-node-title">${nodeId}</div>
+          <div class="analytics-node-title">${esc(nodeId)}</div>
           <div class="analytics-node-meta">Last seen: ${latestRecord ? formatTime(latestRecord.timestamp) : 'Never'}</div>
           <div class="analytics-node-meta">Samples (60m): ${samples60m}</div>
           <div class="analytics-node-metrics">${metricSummaries || '<span>No metric averages in last hour</span>'}</div>
@@ -692,10 +699,10 @@ function renderSummaries(summaries) {
     <div class="summary-card">
       <div class="summary-header">
         <div>
-          <div class="summary-id">${item.data_id}</div>
-          <div class="summary-sensor">${item.sensor_id}</div>
+          <div class="summary-id">${esc(item.data_id)}</div>
+          <div class="summary-sensor">${esc(item.sensor_id)}</div>
         </div>
-        <span class="summary-status ${getStatusClass(item.status)}">${item.status}</span>
+        <span class="summary-status ${getStatusClass(item.status)}">${esc(item.status)}</span>
       </div>
       <div class="summary-stats">
         ${
@@ -763,16 +770,16 @@ function renderHistoryTable(records) {
     .map(
       (record) => `
     <tr>
-      <td class="data-id-cell" title="${record.data_id}">${truncateId(record.data_id)}</td>
-      <td>${record.sensor_id}</td>
-      <td><span class="summary-status ${getStatusClass(record.status)}">${record.status}</span></td>
+      <td class="data-id-cell" title="${esc(record.data_id)}">${esc(truncateId(record.data_id))}</td>
+      <td>${esc(record.sensor_id)}</td>
+      <td><span class="summary-status ${getStatusClass(record.status)}">${esc(record.status)}</span></td>
       <td>${formatDateTime(record.timestamp)}</td>
       <td>
         ${
           record.summary
             ? `
           <div style="font-size: 0.85rem;">
-            ${renderHistorySummary(record.summary)}
+            ${esc(renderHistorySummary(record.summary))}
           </div>
         `
             : '<span style="color: var(--text-tertiary);">Pending</span>'
@@ -848,7 +855,7 @@ function renderSummaryStats(summary) {
 
         return `
         <div class="stat-item">
-          <div class="stat-label">${metricName.toUpperCase()}</div>
+          <div class="stat-label">${esc(metricName.toUpperCase())}</div>
           <div class="stat-value-lg">${Number(metric.latest).toFixed(2)}</div>
           <div class="stat-value-lg" style="font-size:0.9rem; margin-top:0.25rem;">
             ${detailLine}
@@ -1086,8 +1093,8 @@ function showToast(title, message, type = 'info') {
   toast.className = `toast ${type}`;
   toast.innerHTML = `
     <div class="toast-content">
-      <div class="toast-title">${title}</div>
-      <div class="toast-message">${message}</div>
+      <div class="toast-title">${esc(title)}</div>
+      <div class="toast-message">${esc(message)}</div>
     </div>
     <button class="toast-close">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

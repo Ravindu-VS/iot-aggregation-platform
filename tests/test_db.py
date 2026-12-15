@@ -1,17 +1,7 @@
 from db import database, alerts
 
 
-def _configure_local_dynamo_for_host_tests():
-    database.DYNAMO_ENDPOINT = "http://localhost:8000"
-    database.USE_LOCAL = True
-    database._table = None
-    alerts.DYNAMO_ENDPOINT = "http://localhost:8000"
-    alerts.USE_LOCAL = True
-    alerts._table = None
-
-
 def test_insert_record_stores_data():
-    _configure_local_dynamo_for_host_tests()
     data_id = "test-id"
     database.insert_record(data_id, "sensor-1", "NODE_TH", "uploads/test-id.json")
     record = database.get_record(data_id)
@@ -20,7 +10,6 @@ def test_insert_record_stores_data():
 
 
 def test_upsert_alert_creates_new_alert():
-    _configure_local_dynamo_for_host_tests()
     alert_data = {
         "alert_id": "test-data-id:temperature",
         "data_id": "test-data-id",
@@ -47,7 +36,6 @@ def test_upsert_alert_creates_new_alert():
 
 
 def test_upsert_alert_updates_existing_alert():
-    _configure_local_dynamo_for_host_tests()
     alert_id = "test-data-id:temperature"
     initial_data = {
         "alert_id": alert_id,
@@ -81,7 +69,6 @@ def test_upsert_alert_updates_existing_alert():
 
 
 def test_list_alerts_returns_active_alerts():
-    _configure_local_dynamo_for_host_tests()
     # Create multiple alerts
     alert1 = {
         "alert_id": "SENSOR-TH-01:temperature",
@@ -117,7 +104,6 @@ def test_list_alerts_returns_active_alerts():
 
 
 def test_clear_alert_marks_as_cleared():
-    _configure_local_dynamo_for_host_tests()
     alert_id = "SENSOR-TH-01:temperature"
     alert_data = {
         "alert_id": alert_id,
@@ -151,12 +137,10 @@ def test_clear_alert_marks_as_cleared():
 
 
 def test_get_alert_returns_none_for_nonexistent():
-    _configure_local_dynamo_for_host_tests()
     alert = alerts.get_alert("nonexistent-alert-id")
     assert alert is None
 
 
 def test_clear_alert_returns_none_for_nonexistent():
-    _configure_local_dynamo_for_host_tests()
     result = alerts.clear_alert("nonexistent-alert-id")
     assert result is None
