@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: worker}
+  template:
+    metadata:
+      labels: {app: worker}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false     # or Service "api" sets API_PORT=tcp://..., which the app reads as its port
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: ghcr.io/ravindu-vs/iot-aggregation-platform/worker
+          ports: [{containerPort: 9100, name: metrics}]
+          envFrom:
+            - configMapRef: {name: app-config}
+          env:
+            - name: RABBITMQ_USER
+              valueFrom: {secretKeyRef: {name: app-secrets, key: RABBITMQ_USER}}
+            - name: RABBITMQ_PASSWORD
+              valueFrom: {secretKeyRef: {name: app-secrets, key: RABBITMQ_PASSWORD}}
+            - name: RABBITMQ_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672/
+            - name: MINIO_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: app-secrets, key: MINIO_ROOT_USER}}
+            - name: MINIO_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: app-secrets, key: MINIO_ROOT_PASSWORD}}
+          livenessProbe:
+            httpGet: {path: /metrics, port: metrics}
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}

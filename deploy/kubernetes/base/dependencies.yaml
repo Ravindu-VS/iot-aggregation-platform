@@ -1,0 +1,142 @@
+# Single-replica dependencies inside the cluster: right for a lab or an on-premises site. On AWS use DynamoDB, S3 and SQS
+# through deploy/aws instead.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rabbitmq
+spec:
+  serviceName: rabbitmq
+  replicas: 1
+  selector:
+    matchLabels: {app: rabbitmq}
+  template:
+    metadata:
+      labels: {app: rabbitmq}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false     # or Service "api" sets API_PORT=tcp://..., which the app reads as its port
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4.1-management-alpine
+          ports: [{containerPort: 5672}, {containerPort: 15672}, {containerPort: 15692}]
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom: {secretKeyRef: {name: app-secrets, key: RABBITMQ_USER}}
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: {secretKeyRef: {name: app-secrets, key: RABBITMQ_PASSWORD}}
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 768Mi}
+          readinessProbe:
+            tcpSocket: {port: 5672}
+            periodSeconds: 10
+            timeoutSeconds: 10
+          volumeMounts: [{name: data, mountPath: /var/lib/rabbitmq}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+spec:
+  selector: {app: rabbitmq}
+  ports:
+    - {port: 5672, name: p5672}
+    - {port: 15672, name: p15672}
+    - {port: 15692, name: p15692}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minio
+spec:
+  serviceName: minio
+  replicas: 1
+  selector:
+    matchLabels: {app: minio}
+  template:
+    metadata:
+      labels: {app: minio}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false     # or Service "api" sets API_PORT=tcp://..., which the app reads as its port
+      containers:
+        - name: minio
+          image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+          ports: [{containerPort: 9000}]
+          args: [server, /data]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: {secretKeyRef: {name: app-secrets, key: MINIO_ROOT_USER}}
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: app-secrets, key: MINIO_ROOT_PASSWORD}}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          readinessProbe:
+            tcpSocket: {port: 9000}
+            periodSeconds: 10
+            timeoutSeconds: 10
+          volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+spec:
+  selector: {app: minio}
+  ports:
+    - {port: 9000, name: p9000}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dynamodb
+spec:
+  serviceName: dynamodb
+  replicas: 1
+  selector:
+    matchLabels: {app: dynamodb}
+  template:
+    metadata:
+      labels: {app: dynamodb}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false     # or Service "api" sets API_PORT=tcp://..., which the app reads as its port
+      containers:
+        - name: dynamodb
+          image: amazon/dynamodb-local:2.6.1
+          ports: [{containerPort: 8000}]
+          args: [-jar, DynamoDBLocal.jar, -sharedDb, -dbPath, /data]
+          securityContext: {runAsUser: 0}     # the image's own user cannot write to a new volume
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 768Mi}
+          readinessProbe:
+            tcpSocket: {port: 8000}
+            periodSeconds: 10
+            timeoutSeconds: 10
+          volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynamodb
+spec:
+  selector: {app: dynamodb}
+  ports:
+    - {port: 8000, name: p8000}

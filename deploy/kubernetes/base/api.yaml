@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  # No replicas here: the HorizontalPodAutoscaler owns the number
+  selector:
+    matchLabels: {app: api}
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels: {app: api}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "5000"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false     # or Service "api" sets API_PORT=tcp://..., which the app reads as its port
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: api
+          image: ghcr.io/ravindu-vs/iot-aggregation-platform/api
+          ports: [{containerPort: 5000, name: http}]
+          envFrom:
+            - configMapRef: {name: app-config}
+          env:
+            - name: RABBITMQ_USER
+              valueFrom: {secretKeyRef: {name: app-secrets, key: RABBITMQ_USER}}
+            - name: RABBITMQ_PASSWORD
+              valueFrom: {secretKeyRef: {name: app-secrets, key: RABBITMQ_PASSWORD}}
+            - name: RABBITMQ_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672/
+            - name: MINIO_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: app-secrets, key: MINIO_ROOT_USER}}
+            - name: MINIO_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: app-secrets, key: MINIO_ROOT_PASSWORD}}
+            - name: DEVICE_API_KEY
+              valueFrom: {secretKeyRef: {name: app-secrets, key: DEVICE_API_KEY}}
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 8
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          lifecycle:
+            preStop:            # keep serving until the Service stops sending requests here
+              sleep: {seconds: 5}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: {app: api}
+  ports:
+    - {port: 5000, targetPort: http}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: api}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: api}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}

@@ -1,0 +1,14 @@
+# k3s, kind, minikube or Docker Desktop.
+#   cp secrets.env.example secrets.env     # then replace every CHANGE_ME
+#   kubectl apply -k deploy/kubernetes/overlays/local
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: iot
+resources: [../../base]
+secretGenerator:
+  - name: app-secrets
+    envs: [secrets.env]
+images:
+  - {name: ghcr.io/ravindu-vs/iot-aggregation-platform/api, newTag: latest}
+  - {name: ghcr.io/ravindu-vs/iot-aggregation-platform/worker, newTag: latest}
+  - {name: ghcr.io/ravindu-vs/iot-aggregation-platform/frontend, newTag: latest}

@@ -1,0 +1,52 @@
+# Nothing accepts traffic unless a rule below allows it
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frontend-public
+spec:
+  podSelector:
+    matchLabels: {app: frontend}
+  ingress:
+    - ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-from-frontend
+spec:
+  podSelector:
+    matchLabels: {app: api}
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: frontend}}}]
+      ports: [{port: 5000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dependencies-from-app
+spec:
+  podSelector:
+    matchExpressions: [{key: app, operator: In, values: [rabbitmq, minio, dynamodb]}]
+  ingress:
+    - from: [{podSelector: {matchExpressions: [{key: app, operator: In, values: [api, worker]}]}}]
+      ports: [{port: 5672}, {port: 9000}, {port: 8000}]
+---
+# Prometheus running in a namespace called "monitoring"
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: metrics-from-monitoring
+spec:
+  podSelector:
+    matchExpressions: [{key: app, operator: In, values: [api, worker, rabbitmq]}]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}}]
+      ports: [{port: 5000}, {port: 9100}, {port: 15692}]
