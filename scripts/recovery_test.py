@@ -80,25 +80,36 @@ def main() -> int:
     check("all 30 processed after the restart", wait(lambda: statuses(ids) == ["done"] * 30, 60), statuses(ids))
 
     print("2. database outage")
+
+    def queued(name: str) -> int:
+        rows = compose("exec", "-T", "rabbitmq", "rabbitmqctl", "-q", "list_queues", "name", "messages").split("\n")
+        return next((int(r.split("\t")[1]) for r in rows if r.startswith(f"{name}\t")), 0)
+
+    # Only the two jobs below may be in the queues. The simulated boards would add theirs: those could be counted in
+    # place of these two, and every one of them needs its own retries.
+    simulator = "simulator" in compose("ps", "--services")
+    if simulator:
+        compose("pause", "simulator")
+    wait(lambda: queued("iot-jobs") == queued("iot-jobs-retry") == 0, 60)
+    parked_before = queued("iot-jobs-dlq")
     compose("pause", "worker")
     ids = send(2)
     compose("pause", "dynamodb")
     compose("unpause", "worker")
-
-    def dead_letters() -> int:
-        rows = compose("exec", "-T", "rabbitmq", "rabbitmqctl", "-q", "list_queues", "name", "messages").split("\n")
-        return next((int(r.split("\t")[1]) for r in rows if r.startswith("iot-jobs-dlq\t")), 0)
 
     started = time.monotonic()
     status, _ = call("POST", "/api/data", {"node_id": "TEST", "sensor_id": "X", "metrics": {"reading": 1}})
     elapsed = time.monotonic() - started
     check("the API answers with an error instead of hanging", status == 500 and elapsed < 15,
           f"{status} after {elapsed:.0f}s")
-    parked = wait(lambda: dead_letters() >= len(ids), 150, 3)
+    parked = wait(lambda: queued("iot-jobs-dlq") - parked_before == len(ids), 150, 3)
     compose("unpause", "dynamodb")
-    check("the failed jobs are kept in the dead-letter queue", parked, dead_letters())
+    check("the failed jobs are kept in the dead-letter queue", parked, queued("iot-jobs-dlq"))
     print("      " + compose("exec", "-T", "worker", "python", "scripts/replay_dlq.py").strip().split("\n")[-1])
     check("the replay completes them", wait(lambda: statuses(ids) == ["done"] * len(ids), 60), statuses(ids))
+
+    if simulator:
+        compose("unpause", "simulator")
 
     print("3. broker outage")
     compose("stop", "rabbitmq")
