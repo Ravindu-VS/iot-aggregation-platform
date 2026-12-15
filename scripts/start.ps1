@@ -24,6 +24,43 @@ if (-not (Test-Path ".env")) {
     Write-Host "Created .env with new passwords."
 }
 
+function Read-Settings {
+    $settings = @{}
+    Get-Content ".env" | Where-Object { $_ -match '^\w+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $settings[$k] = $v }
+    $settings
+}
+
+function Test-PortFree([int]$Port) {
+    if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) { return $false }
+    try {   # also fails for ports that Windows reserves
+        $listener = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback), $Port
+        $listener.Start(); $listener.Stop()
+        return $true
+    } catch { return $false }
+}
+
+# A port that another program uses is replaced by the next free one, and .env remembers it
+$ports = [ordered]@{
+    HTTP_PORT = @('frontend', 8080); GRAFANA_PORT = @('grafana', 3000); PROMETHEUS_PORT = @('prometheus', 9090)
+    ALERTMANAGER_PORT = @('alertmanager', 9093); RABBITMQ_UI_PORT = @('rabbitmq', 15672)
+}
+$settings = Read-Settings
+$running = @(docker compose ps --services --status running)
+foreach ($name in $ports.Keys) {
+    $service, $port = $ports[$name]
+    if ($settings[$name]) { $port = [int]$settings[$name] }
+    if ($running -notcontains $service) {
+        $wanted = $port
+        while (-not (Test-PortFree $port)) { $port++ }
+        if ($port -ne $wanted) {
+            $lines = @(Get-Content ".env" | Where-Object { $_ -notlike "$name=*" }) + "$name=$port"
+            [System.IO.File]::WriteAllLines((Join-Path (Get-Location) ".env"), [string[]]$lines)
+            Write-Host "Port $wanted is in use by another program. $service uses $port instead." -ForegroundColor Yellow
+        }
+    }
+    $settings[$name] = $port
+}
+
 docker compose up -d --build --wait --wait-timeout 300
 if ($LASTEXITCODE -ne 0) {
     docker compose ps -a
@@ -31,13 +68,11 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-$settings = @{}
-Get-Content ".env" | Where-Object { $_ -match '^\w+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $settings[$k] = $v }
 Write-Host ""
 Write-Host "Dashboard   http://localhost:$($settings['HTTP_PORT'])" -ForegroundColor Green
-Write-Host "Grafana     http://localhost:3000   user admin, password $($settings['GRAFANA_ADMIN_PASSWORD'])"
-Write-Host "Prometheus  http://localhost:9090"
-Write-Host "Alerts      http://localhost:9093"
-Write-Host "RabbitMQ    http://localhost:15672  user $($settings['RABBITMQ_USER']), password $($settings['RABBITMQ_PASSWORD'])"
+Write-Host "Grafana     http://localhost:$($settings['GRAFANA_PORT'])   user admin, password $($settings['GRAFANA_ADMIN_PASSWORD'])"
+Write-Host "Prometheus  http://localhost:$($settings['PROMETHEUS_PORT'])"
+Write-Host "Alerts      http://localhost:$($settings['ALERTMANAGER_PORT'])"
+Write-Host "RabbitMQ    http://localhost:$($settings['RABBITMQ_UI_PORT'])  user $($settings['RABBITMQ_USER']), password $($settings['RABBITMQ_PASSWORD'])"
 Write-Host ""
 Write-Host "Stop with:  docker compose down"
