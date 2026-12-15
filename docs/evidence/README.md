@@ -1,7 +1,8 @@
 # Test evidence
 
 Recorded on 15 December 2026 in a Linux workspace without access to Docker Hub. Stand-ins there: locally built base
-images, RabbitMQ 3.12 in place of 4.1, and moto (an AWS emulator) in place of MinIO and DynamoDB Local. Grafana could
+images, RabbitMQ 3.12 in place of 4.1, and moto (an AWS emulator) in place of DynamoDB Local and the S3 server, which was
+MinIO at the time (now SeaweedFS). Grafana could
 not be downloaded, so its queries were run directly against Prometheus and Loki. CI repeats all of this with the
 official images.
 

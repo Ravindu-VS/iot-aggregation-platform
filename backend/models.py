@@ -70,7 +70,7 @@ class MetricSummary:
         }
 
 
-# --- Helper: generate the MinIO storage path for raw sensor data ---
+# --- Helper: generate the object storage storage path for raw sensor data ---
 # Format: "raw/<SENSOR_ID>/<DATA_ID>.json"
 # Example: "raw/DHT22-01/550e8400-e29b-41d4-a716-446655440000.json"
 def generate_object_key(sensor_id: str, data_id: str) -> str:

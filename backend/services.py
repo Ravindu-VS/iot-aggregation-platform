@@ -41,8 +41,8 @@ def ingest_sensor_payload(payload: dict) -> dict:
     Steps:
       1. Validate the raw payload (reject bad input early)
       2. Normalize it (clean IDs, unify formats)
-      3. Generate unique identifiers (UUID for data_id, path for MinIO)
-      4. Store raw JSON to MinIO (backup of original data)
+      3. Generate unique identifiers (UUID for data_id, path for object storage)
+      4. Store raw JSON to object storage (backup of original data)
       5. Insert record into DynamoDB with status="pending"
       6. Fetch and return the newly created record
     """
@@ -58,9 +58,9 @@ def ingest_sensor_payload(payload: dict) -> dict:
 
     # Step 3 – generate unique identifiers
     data_id: str = str(uuid.uuid4())                        # unique ID for this record
-    object_key: str = generate_object_key(sensor_id, data_id)  # MinIO path: "raw/SENSOR-01/uuid.json"
+    object_key: str = generate_object_key(sensor_id, data_id)  # object storage path: "raw/SENSOR-01/uuid.json"
 
-    # Step 4 – store raw payload to MinIO (object storage backup)
+    # Step 4 – store raw payload to object storage (object storage backup)
     try:
         store_raw_payload(object_key, payload)
     except Exception as exc:

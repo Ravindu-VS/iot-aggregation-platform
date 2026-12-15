@@ -32,10 +32,10 @@ spec:
               valueFrom: {secretKeyRef: {name: app-secrets, key: RABBITMQ_PASSWORD}}
             - name: RABBITMQ_URL
               value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672/
-            - name: MINIO_ACCESS_KEY
-              valueFrom: {secretKeyRef: {name: app-secrets, key: MINIO_ROOT_USER}}
-            - name: MINIO_SECRET_KEY
-              valueFrom: {secretKeyRef: {name: app-secrets, key: MINIO_ROOT_PASSWORD}}
+            - name: S3_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: app-secrets, key: S3_ACCESS_KEY}}
+            - name: S3_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: app-secrets, key: S3_SECRET_KEY}}
           livenessProbe:
             httpGet: {path: /metrics, port: metrics}
             periodSeconds: 15

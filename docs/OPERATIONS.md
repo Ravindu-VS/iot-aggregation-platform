@@ -21,7 +21,7 @@
 | RabbitMQDown | The API cannot accept readings | `docker compose logs --tail 50 rabbitmq` |
 | QueueBacklog | More than 500 readings wait | scale the worker |
 | DeadLetteredJobs | Jobs failed all four attempts | see below |
-| RawStorageFailing | Raw readings do not reach object storage; summaries still work | `docker compose logs --tail 50 minio` |
+| RawStorageFailing | Raw readings do not reach object storage; summaries still work | `docker compose logs --tail 50 seaweedfs` |
 | ApiErrorRateHigh, ApiSlow | More than 5 % errors, or POST /data above 1 s | Grafana → Warnings and errors |
 | NoSensorReadings | Nothing for five minutes | power and Wi-Fi of the boards |
 
@@ -51,7 +51,7 @@ One request: `{service="api"} | json | request_id="<the X-Request-ID response he
 
 ## Backup
 
-The data is in the volumes `dynamodb-data`, `minio-data` and `rabbitmq-data`. Stop the stack first, so the files are consistent:
+The data is in the volumes `dynamodb-data`, `seaweedfs-data` and `rabbitmq-data`. Stop the stack first, so the files are consistent:
 
 ```
 docker compose down

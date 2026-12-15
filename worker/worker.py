@@ -102,7 +102,7 @@ def process_job(payload: dict) -> dict:
         metrics = payload.get("metrics", {})
         values = payload.get("values") or []
 
-        # If object_key is present, fetch raw data from MinIO
+        # If object_key is present, fetch raw data from object storage
         if object_key:
             raw_payload = fetch_raw_payload(object_key)
             if isinstance(raw_payload, dict):

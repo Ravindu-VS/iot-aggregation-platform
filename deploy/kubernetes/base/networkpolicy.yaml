@@ -34,10 +34,10 @@ metadata:
   name: dependencies-from-app
 spec:
   podSelector:
-    matchExpressions: [{key: app, operator: In, values: [rabbitmq, minio, dynamodb]}]
+    matchExpressions: [{key: app, operator: In, values: [rabbitmq, seaweedfs, dynamodb]}]
   ingress:
     - from: [{podSelector: {matchExpressions: [{key: app, operator: In, values: [api, worker]}]}}]
-      ports: [{port: 5672}, {port: 9000}, {port: 8000}]
+      ports: [{port: 5672}, {port: 8333}, {port: 8000}]
 ---
 # Prometheus running in a namespace called "monitoring"
 apiVersion: networking.k8s.io/v1

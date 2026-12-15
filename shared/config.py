@@ -20,9 +20,9 @@ RETRY_QUEUE_NAME = f"{QUEUE_NAME}-retry"   # waits out the back-off, then return
 DLQ_NAME = f"{QUEUE_NAME}-dlq"             # jobs that failed every attempt, kept for inspection
 
 BUCKET_NAME = os.getenv("BUCKET_NAME", "iot-data-bucket")
-MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "http://minio:9000")
-MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
-MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "minioadmin")
+S3_ENDPOINT = os.getenv("S3_ENDPOINT", "http://seaweedfs:8333")
+S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "")
+S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "")
 
 DYNAMO_TABLE = os.getenv("DYNAMO_TABLE", "iot_data")
 ALERTS_TABLE = os.getenv("ALERTS_TABLE", "iot_alerts")

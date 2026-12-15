@@ -20,4 +20,5 @@
   local network.
 - Alloy reads the Docker socket, which is equivalent to root on the host. Leave out the `monitoring` profile where that
   is not acceptable.
-- MinIO no longer publishes community images, so the pinned version will not get security updates.
+- SeaweedFS checks keys on its S3 port only. Its other ports stay inside the Docker network, where any container can
+  reach them; in Kubernetes, `networkpolicy.yaml` blocks them.

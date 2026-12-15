@@ -11,7 +11,7 @@ laptop, on one server with HTTPS, on Kubernetes, or serverless on AWS.
                                │            │                  │  ▲
  browser <── dashboard ────────┘            │                  │  └── retry queue (2, 4, 8 s)
                                             │                  └────> dead-letter queue, after four attempts
-                                            └──> MinIO: raw reading
+                                            └──> SeaweedFS: raw reading
 
  Prometheus + Alertmanager <── metrics ── API, worker, RabbitMQ          Grafana <── Prometheus, Loki
  Loki <── Alloy <── container logs (JSON)
@@ -34,7 +34,7 @@ docker compose up -d --build --wait
 | Dashboard | http://localhost:8080 |
 | Grafana | http://localhost:3000 (admin, `GRAFANA_ADMIN_PASSWORD` from `.env`) |
 | Prometheus, Alertmanager | http://localhost:9090, http://localhost:9093 |
-| RabbitMQ, MinIO | http://localhost:15672, http://localhost:9001 |
+| RabbitMQ | http://localhost:15672 |
 
 Two simulated boards send data, so the dashboard is live at once. With real boards, remove `simulator` from
 `COMPOSE_PROFILES` in `.env`.
@@ -111,7 +111,7 @@ ruff check .
 - `GET /list` scans the whole table. That is fine for thousands of readings; a long-running site needs an index by time
   and a retention period.
 - Each reading is summarised on its own. Averages over time are computed in the browser from the listed readings.
-- DynamoDB Local, MinIO and RabbitMQ run as single instances in Docker and Kubernetes.
+- DynamoDB Local, SeaweedFS and RabbitMQ run as single instances in Docker and Kubernetes.
 
 ## Team
 

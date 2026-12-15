@@ -1,4 +1,4 @@
-"""MinIO S3-compatible object storage helper for raw sensor data."""
+"""S3 object storage for raw sensor data: SeaweedFS locally, Amazon S3 on AWS."""
 
 import io
 import json
@@ -21,9 +21,9 @@ from shared.observability import STORAGE_FAILURES
 
 logger = logging.getLogger(__name__)
 
-MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "http://minio:9000")
-MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
-MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "minioadmin")
+S3_ENDPOINT = os.getenv("S3_ENDPOINT", "http://seaweedfs:8333")
+S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "")
+S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "")
 BUCKET_NAME = os.getenv("BUCKET_NAME", BUCKET_NAME)
 
 
@@ -35,23 +35,23 @@ def _get_s3_client():
 
 
 def _get_minio_client():
-    """Get MinIO client, returns None if not available."""
+    """Client for the local S3 server, or None if it is not available."""
     if Minio is None:
-        logger.warning("MinIO library not available; object storage disabled")
+        logger.warning("minio library not available; object storage disabled")
         return None
 
     try:
         client = Minio(
-            MINIO_ENDPOINT.replace("http://", "").replace("https://", ""),
-            access_key=MINIO_ACCESS_KEY,
-            secret_key=MINIO_SECRET_KEY,
+            S3_ENDPOINT.replace("http://", "").replace("https://", ""),
+            access_key=S3_ACCESS_KEY,
+            secret_key=S3_SECRET_KEY,
             secure=False,
             # The default read timeout is five minutes
             http_client=urllib3.PoolManager(timeout=urllib3.Timeout(connect=2, read=5), retries=urllib3.Retry(1)),
         )
         return client
     except Exception as exc:
-        logger.warning(f"Failed to initialize MinIO client: {exc}")
+        logger.warning(f"Failed to initialize the S3 client: {exc}")
         return None
 
 
@@ -90,7 +90,7 @@ def store_raw_payload(object_key: str, payload: dict) -> bool:
     if is_local_mode():
         client = _get_minio_client()
         if client is None:
-            logger.warning(f"MinIO client unavailable; skipping object storage for {object_key}")
+            logger.warning(f"S3 client unavailable; skipping object storage for {object_key}")
             return False
 
         try:
@@ -135,7 +135,7 @@ def fetch_raw_payload(object_key: str) -> dict | None:
     if is_local_mode():
         client = _get_minio_client()
         if client is None:
-            logger.warning(f"MinIO client unavailable; cannot fetch {object_key}")
+            logger.warning(f"S3 client unavailable; cannot fetch {object_key}")
             return None
 
         try:

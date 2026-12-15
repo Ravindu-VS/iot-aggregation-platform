@@ -102,10 +102,10 @@ def test_process_job_node_metrics_success(mock_mark_processing, mock_compute_met
 @patch("worker.worker.mark_completed")
 @patch("worker.worker.compute_metrics_summary")
 @patch("worker.worker.mark_processing")
-def test_process_job_fetches_from_minio(
+def test_process_job_fetches_from_object_storage(
     mock_mark_processing, mock_compute_metrics, mock_mark_completed, mock_fetch, mock_get_alert_state
 ):
-    """Test that worker fetches from MinIO when object_key is available."""
+    """Test that worker fetches from object storage when object_key is available."""
     mock_fetch.return_value = {
         "node_id": "NODE_PA",
         "metrics": {"pressure": 1013.25, "ethanol": 25.5}
@@ -120,7 +120,7 @@ def test_process_job_fetches_from_minio(
         "data_id": "pa-123",
         "node_id": "NODE_PA",
         "object_key": "raw/sensor-pa/pa-123.json",
-        "metrics": {},  # Empty initially, will fetch from MinIO
+        "metrics": {},  # Empty initially, will fetch from object storage
         "is_metrics_job": True,
     }
     

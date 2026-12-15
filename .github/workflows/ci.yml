@@ -95,7 +95,7 @@ jobs:
             echo "TAG=${GITHUB_SHA::12}"
           } >> "$GITHUB_ENV"
           cp .env.example .env
-          for key in RABBITMQ_PASSWORD MINIO_ROOT_PASSWORD GRAFANA_ADMIN_PASSWORD DEVICE_API_KEY; do
+          for key in RABBITMQ_PASSWORD S3_SECRET_KEY GRAFANA_ADMIN_PASSWORD DEVICE_API_KEY; do
             value=$(openssl rand -hex 16); echo "::add-mask::$value"
             sed -i "s|^$key=.*|$key=$value|" .env
           done
@@ -103,6 +103,11 @@ jobs:
       - run: docker compose up -d --wait --wait-timeout 240
       - name: End-to-end smoke test
         run: python3 scripts/smoke_test.py
+      - name: Raw readings are in object storage
+        run: |
+          docker compose exec -T worker python -c "
+          from shared import storage
+          print(sum(1 for _ in storage._get_minio_client().list_objects(storage.BUCKET_NAME, recursive=True)) or exit('no objects'))"
       - name: Every dashboard query returns data
         run: sleep 45 && python3 scripts/check_dashboards.py
       - name: Grafana loaded the dashboard and both data sources

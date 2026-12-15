@@ -20,7 +20,9 @@ _ENDPOINT = f"http://127.0.0.1:{_PORT}"
 os.environ.update(
     USE_LOCAL="true",
     DYNAMO_ENDPOINT=_ENDPOINT,
-    MINIO_ENDPOINT=_ENDPOINT,
+    S3_ENDPOINT=_ENDPOINT,
+    S3_ACCESS_KEY="test",
+    S3_SECRET_KEY="test",
     AWS_ACCESS_KEY_ID="test",
     AWS_SECRET_ACCESS_KEY="test",
     RETRY_BACKOFF_SECONDS="1",
