@@ -40,7 +40,7 @@ x-app-deps: &app-deps
 
 services:
   rabbitmq:
-    image: ${RABBITMQ_IMAGE:-rabbitmq:4.1-management-alpine}
+    image: ${RABBITMQ_IMAGE:-rabbitmq:4.2-management-alpine}
     <<: *service
     hostname: rabbitmq          # the data directory is named after the host
     environment:
@@ -56,7 +56,7 @@ services:
     networks: [backend]
 
   seaweedfs:                    # S3 storage for the raw readings. Only port 8333 checks the keys: publish no other
-    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.55}
+    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.57}
     <<: *service
     command: mini -dir=/data
     environment:
@@ -71,7 +71,7 @@ services:
     networks: [backend]
 
   dynamodb:
-    image: ${DYNAMODB_IMAGE:-amazon/dynamodb-local:2.6.1}
+    image: ${DYNAMODB_IMAGE:-amazon/dynamodb-local:3.3.2}
     <<: *service
     user: root                  # the image's own user cannot write to a new named volume
     command: -jar DynamoDBLocal.jar -sharedDb -dbPath /data
@@ -148,7 +148,7 @@ services:
     networks: [frontend]
 
   prometheus:
-    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.5.0}
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.17.0}
     profiles: [monitoring]
     <<: *service
     command:
@@ -167,7 +167,7 @@ services:
     networks: [backend, monitoring]
 
   alertmanager:
-    image: ${ALERTMANAGER_IMAGE:-prom/alertmanager:v0.28.1}
+    image: ${ALERTMANAGER_IMAGE:-prom/alertmanager:v0.35.1}
     profiles: [monitoring]
     <<: *service
     command: [--config.file=/etc/alertmanager/alertmanager.yml, --storage.path=/alertmanager]
@@ -183,7 +183,7 @@ services:
     networks: [monitoring]
 
   loki:
-    image: ${LOKI_IMAGE:-grafana/loki:3.5.5}
+    image: ${LOKI_IMAGE:-grafana/loki:3.7.11}
     profiles: [monitoring]
     <<: *service
     command: [-config.file=/etc/loki/loki.yml]
@@ -193,7 +193,7 @@ services:
     networks: [monitoring]
 
   alloy:                        # reads every container's log through the Docker API and sends it to Loki
-    image: ${ALLOY_IMAGE:-grafana/alloy:v1.11.0}
+    image: ${ALLOY_IMAGE:-grafana/alloy:v1.22.1}
     profiles: [monitoring]
     <<: *service
     command: [run, --storage.path=/var/lib/alloy/data, /etc/alloy/config.alloy]
@@ -207,7 +207,7 @@ services:
     networks: [monitoring]
 
   grafana:
-    image: ${GRAFANA_IMAGE:-grafana/grafana:12.2.1}
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.4.0}
     profiles: [monitoring]
     <<: *service
     environment:
