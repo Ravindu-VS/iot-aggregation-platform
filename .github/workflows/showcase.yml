@@ -1,0 +1,70 @@
+name: Showcase recording
+on: {push: {branches: [showcase]}}
+permissions: {contents: read}
+jobs:
+  film:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          cp .env.example .env
+          for key in RABBITMQ_PASSWORD S3_SECRET_KEY GRAFANA_ADMIN_PASSWORD DEVICE_API_KEY; do
+            value=$(openssl rand -hex 16); echo "::add-mask::$value"; sed -i "s|^$key=.*|$key=$value|" .env; done
+          { echo "GF=$(grep ^GRAFANA_ADMIN_PASSWORD= .env | cut -d= -f2)"; echo "RP=$(grep ^RABBITMQ_PASSWORD= .env | cut -d= -f2)"; echo "RU=$(grep ^RABBITMQ_USER= .env | cut -d= -f2)"; } >> "$GITHUB_ENV"
+          pip install -q playwright && playwright install --with-deps chromium > /dev/null
+          sudo apt-get install -y -q ffmpeg > /dev/null; mkdir -p out
+      - run: docker compose up -d --build --wait --wait-timeout 300
+      - run: docker compose ps --format 'table {{.Service}}\t{{.Status}}' | tee out/ps.txt
+      - name: Normal traffic first
+        run: |
+          for i in 1 2 3 4 5; do docker compose run -d --no-deps simulator > /dev/null; sleep 20; done
+          sleep 330
+      - name: Film the outage from two screens
+        run: |
+          python capture/film.py gf "http://localhost:3000/d/iot-platform?kiosk&from=now-10m&to=now&refresh=5s&theme=dark" 1920 1080 1 95 3 &
+          a=$!
+          python capture/film.py db http://localhost:8080/ 1920 1080 1 95 4 &
+          c=$!
+          sleep 22; date +%s.%N > out/kill.txt; docker compose kill worker
+          sleep 45; date +%s.%N > out/start.txt; docker compose start worker
+          wait $a $c
+      - name: Stills while the worker is down, so the alert fires
+        run: |
+          docker compose kill worker; sleep 150; TAGN=_down python capture/stills.py; docker compose start worker; sleep 60
+      - run: python capture/stills.py
+      - run: python capture/film.py charts http://localhost:8080/ 1920 1080 1 40 4 900
+      - run: docker compose logs --no-color --tail 60 api worker > out/logs.txt; python3 scripts/recovery_test.py | tee out/recovery.txt || true
+      - run: |
+          docker compose --profile "*" down -v
+          for n in gf db charts; do ffmpeg -v error -framerate 10 -i "out/$n/%04d.jpg" -c:v libx264 -crf 12 -preset slow -pix_fmt yuv420p "out/$n.mp4" && rm -r "out/$n"; done; ls -la out
+        if: always()
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: film, path: out}
+  kubernetes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: mkdir out; cp .env.example .env; docker compose build -q api worker frontend; docker images | grep iot-aggregation
+      - uses: helm/kind-action@v1
+        with: {cluster_name: iot}
+      - run: |
+          o=deploy/kubernetes/overlays/local; key=$(openssl rand -hex 16); echo "::add-mask::$key"
+          sed "s/CHANGE_ME/$key/" $o/secrets.env.example > $o/secrets.env
+          for i in api worker frontend; do docker tag "ghcr.io/ravindu-vs/iot-aggregation-platform/$i:local" "iot/$i:1"; kind load docker-image "iot/$i:1" --name iot; done
+          kubectl kustomize $o | sed -E "s|image: ghcr.io/ravindu-vs/iot-aggregation-platform/(.*):latest|image: iot/\1:1|" | kubectl apply -f - | tee out/apply.txt
+          kubectl -n iot rollout status statefulset/rabbitmq --timeout=180s
+          for d in api worker frontend; do kubectl -n iot rollout status "deployment/$d" --timeout=180s; done
+          kubectl -n iot get pods,svc,ingress,hpa,pdb,networkpolicy | tee out/get.txt
+          (while true; do echo "@ $(date +%s.%N)"; kubectl -n iot get pods --no-headers; sleep 0.5; done) > out/pods.txt & w=$!
+          kubectl -n iot run load --image=iot/api:1 --restart=Never --env="DEVICE_API_KEY=$key" -i --quiet -- python - --url http://frontend --seconds 90 --senders 6 < scripts/load_test.py > out/load.txt & l=$!
+          sleep 20; date +%s.%N > out/del.txt
+          kubectl -n iot delete --wait=false "$(kubectl -n iot get pod -l app=api -o name | head -1)" | tee -a out/cmd.txt
+          kubectl -n iot delete --wait=false "$(kubectl -n iot get pod -l app=worker -o name | head -1)" | tee -a out/cmd.txt
+          sleep 20; date +%s.%N >> out/del.txt; kubectl -n iot rollout restart deployment/api deployment/worker deployment/frontend | tee -a out/cmd.txt
+          wait $l; echo "exit $?" >> out/load.txt; kill $w; cat out/load.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: k8s, path: out}
