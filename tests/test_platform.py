@@ -12,7 +12,8 @@ from api.app import app
 from backend.exceptions import ValidationError
 from backend.services import get_summary_by_id
 from backend.validators import validate_sensor_payload
-from db import alerts, database
+from db import alerts
+from db.newest import query_newest
 from shared.observability import JsonFormatter
 from shared.storage import fetch_raw_payload
 from worker import lambda_handler as worker_lambda
@@ -69,7 +70,7 @@ def test_alert_is_raised_once_per_breach(client):
     hot = {"node_id": "N_HOT", "sensor_id": "S-HOT", "metrics": {"temperature": 45}}
 
     def active():
-        return [a for a in alerts.list_alerts(active_only=True) if a["sensor_id"] == "S-HOT"]
+        return [a for a in alerts.list_active_alerts() if a["sensor_id"] == "S-HOT"]
 
     for _ in range(3):
         _work(_post(client, hot)[1])
@@ -84,14 +85,15 @@ def test_crash_between_alert_and_state_does_not_lose_the_alert(client):
     with patch("worker.worker.upsert_alert_state", side_effect=RuntimeError("worker died")), pytest.raises(RuntimeError):
         _work(job)
     _work(job)   # redelivered
-    assert [a["data_id"] for a in alerts.list_alerts() if a["sensor_id"] == "S-CRASH"] == [job["data_id"]]
+    assert [a["data_id"] for a in alerts.list_active_alerts() if a["sensor_id"] == "S-CRASH"] == [job["data_id"]]
 
 
-def test_scan_reads_every_page():
-    table = MagicMock()
-    table.scan.side_effect = [{"Items": [1, 2], "LastEvaluatedKey": {"data_id": "2"}}, {"Items": [3]}]
-    assert database.scan_all(table) == [1, 2, 3]
-    assert table.scan.call_args.kwargs == {"ExclusiveStartKey": {"data_id": "2"}}
+def test_newest_reads_on_until_the_limit():
+    table = MagicMock()     # one DynamoDB answer stops at 1 MB
+    table.query.side_effect = [{"Items": [1, 2], "LastEvaluatedKey": {"data_id": "2"}}, {"Items": [3]}]
+    assert query_newest(table, "readings", 10) == [1, 2, 3]
+    assert table.query.call_args.kwargs["ExclusiveStartKey"] == {"data_id": "2"}
+    assert table.query.call_args.kwargs["Limit"] == 8
 
 
 def test_list_is_newest_first_and_limited(client):

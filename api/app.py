@@ -25,7 +25,7 @@ from db.alerts import (
     clear_alert,
     create_alert_states_table_if_not_exists,
     create_alerts_table_if_not_exists,
-    list_alerts,
+    list_active_alerts,
 )
 from db.database import check_database, create_table_if_not_exists
 from shared.config import API_PORT, DEVICE_API_KEY
@@ -331,8 +331,7 @@ def list_uploads():
     limit = max(1, min(limit, MAX_LIST_LIMIT))
 
     try:
-        records = _with_db_recovery("list_uploads", service_list_uploads)
-        records = sorted(records, key=lambda r: r.get("timestamp") or "", reverse=True)[:limit]
+        records = _with_db_recovery("list_uploads", lambda: service_list_uploads(limit))
         logger.info(f"Retrieved {len(records)} records")
         return jsonify(records), 200
 
@@ -345,7 +344,7 @@ def list_uploads():
 def get_alerts():
     """List persisted active alerts."""
     try:
-        alerts = list_alerts(active_only=True)
+        alerts = list_active_alerts()
         return jsonify({"data": alerts}), 200
     except Exception as exc:
         logger.error(f"Error listing alerts: {exc}")

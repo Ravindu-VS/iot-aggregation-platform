@@ -868,7 +868,7 @@ def mock_cleared_alert():
 # ============================================================================
 
 
-@patch("api.app.list_alerts")
+@patch("api.app.list_active_alerts")
 def test_get_alerts_success(mock_list_alerts, client, mock_active_alert):
     """Test successful alerts retrieval."""
     mock_list_alerts.return_value = [mock_active_alert]
@@ -883,7 +883,7 @@ def test_get_alerts_success(mock_list_alerts, client, mock_active_alert):
     assert alerts[0]["metric"] == "temperature"
 
 
-@patch("api.app.list_alerts")
+@patch("api.app.list_active_alerts")
 def test_get_alerts_empty(mock_list_alerts, client):
     """Test alerts retrieval with no active alerts."""
     mock_list_alerts.return_value = []
@@ -913,7 +913,7 @@ def test_delete_alert_success(mock_clear_alert, client, mock_active_alert):
 # ============================================================================
 
 
-@patch("api.app.list_alerts")
+@patch("api.app.list_active_alerts")
 def test_get_alerts_backend_error(mock_list_alerts, client):
     """Test alerts retrieval when backend fails."""
     mock_list_alerts.side_effect = BackendError("Database connection failed")

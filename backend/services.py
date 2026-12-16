@@ -93,13 +93,13 @@ def ingest_sensor_payload(payload: dict) -> dict:
 
 
 
-# Listing — return all records from the database
+# Listing — return the newest records from the database
 
 
-def list_uploads() -> list[dict]:
-    """Retrieve all sensor data records. Called by GET /list."""
+def list_uploads(limit: int = 1000) -> list[dict]:
+    """Retrieve the newest sensor data records, newest first. Called by GET /list."""
     try:
-        return list_records()
+        return list_records(limit)
     except Exception as exc:
         raise BackendError(f"Failed to list records: {exc}") from exc
 

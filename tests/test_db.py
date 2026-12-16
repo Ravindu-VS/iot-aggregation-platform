@@ -96,7 +96,7 @@ def test_list_alerts_returns_active_alerts():
     alerts.upsert_alert(alert1)
     alerts.upsert_alert(alert2)
     
-    active_alerts = alerts.list_alerts(active_only=True)
+    active_alerts = alerts.list_active_alerts()
     assert len(active_alerts) >= 2  # May have alerts from other tests
     alert_ids = [a["alert_id"] for a in active_alerts]
     assert alert1["alert_id"] in alert_ids
@@ -131,7 +131,7 @@ def test_clear_alert_marks_as_cleared():
     assert alert["cleared_at"] is not None
     
     # Should not appear in active alerts
-    active_alerts = alerts.list_alerts(active_only=True)
+    active_alerts = alerts.list_active_alerts()
     active_ids = [a["alert_id"] for a in active_alerts]
     assert alert_id not in active_ids
 
@@ -144,3 +144,43 @@ def test_get_alert_returns_none_for_nonexistent():
 def test_clear_alert_returns_none_for_nonexistent():
     result = alerts.clear_alert("nonexistent-alert-id")
     assert result is None
+
+
+def test_newest_records_come_first_and_stop_at_the_limit():
+    from db import database
+
+    ids = [f"newest-{i}" for i in range(5)]
+    for data_id in ids:
+        database.insert_record(data_id, "S-NEW", "N-NEW", "raw/x.json", {"temperature": 1.0})
+    newest = [r["data_id"] for r in database.list_records(limit=3)]
+    assert newest == ids[:1:-1]
+
+
+def test_a_cleared_alert_leaves_the_index():
+    from db import alerts
+
+    alerts.upsert_alert({"alert_id": "index-1", "sensor_id": "S", "metric": "temperature", "value": 1})
+    assert "index-1" in [a["alert_id"] for a in alerts.list_active_alerts()]
+    assert alerts.clear_alert("index-1")["status"] == "cleared"
+    assert "index-1" not in [a["alert_id"] for a in alerts.list_active_alerts()]
+
+
+def test_a_table_from_an_earlier_version_gets_the_index():
+    import boto3
+    from boto3.dynamodb.conditions import Attr
+
+    from db.database import _build_boto_kwargs
+    from db.newest import create_table, query_newest
+
+    resource = boto3.resource("dynamodb", **_build_boto_kwargs())
+    table = resource.create_table(
+        TableName="old",
+        KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    for i, status in enumerate(["active", "cleared", "active"]):
+        table.put_item(Item={"id": str(i), "timestamp": f"2026-01-0{i + 1}", "status": status})
+    for _ in range(2):      # the second start changes nothing
+        create_table(resource, "old", "id", "active", only=Attr("status").eq("active"))
+        assert [item["id"] for item in query_newest(table, "active", 10)] == ["2", "0"]

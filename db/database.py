@@ -8,12 +8,13 @@ from decimal import Decimal
 try:
     import boto3
     from botocore.config import Config
-    from botocore.exceptions import ClientError
+
+    from db.newest import create_table, query_newest
 except ImportError:
     boto3 = None
     Config = None
-    ClientError = Exception
 
+FEED = "readings"
 _IN_MEMORY_STORE: dict[str, dict] = {}
 _local = threading.local()  # boto3 resources are not thread safe: one table handle per thread
 
@@ -87,17 +88,6 @@ def _get_table():
     return _local.table
 
 
-def scan_all(table) -> list[dict]:
-    """Read every page: one DynamoDB scan call stops at 1 MB."""
-    items, kwargs = [], {}
-    while True:
-        response = table.scan(**kwargs)
-        items.extend(response.get("Items", []))
-        if "LastEvaluatedKey" not in response:
-            return items
-        kwargs["ExclusiveStartKey"] = response["LastEvaluatedKey"]
-
-
 def check_database() -> None:
     """Readiness probe: raise if the table cannot be reached."""
     if _using_in_memory():
@@ -111,20 +101,7 @@ def create_table_if_not_exists() -> bool:
     if _using_in_memory():
         return True
 
-    client = boto3.client("dynamodb", **_build_boto_kwargs())
-    try:
-        client.create_table(
-            TableName=_table_name(),
-            KeySchema=[{"AttributeName": "data_id", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "data_id", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-    except Exception as exc:
-        if isinstance(exc, ClientError):
-            code = exc.response.get("Error", {}).get("Code")
-            if code == "ResourceInUseException":
-                return True
-        raise
+    create_table(boto3.resource("dynamodb", **_build_boto_kwargs()), _table_name(), "data_id", FEED)
     return True
 
 
@@ -141,6 +118,7 @@ def insert_record(data_id: str, sensor_id: str, node_id: str, object_key: str, m
         "summary": {},
         "metrics": metrics,
         "timestamp": _now_iso(),
+        "feed": FEED,
     }
     if _using_in_memory():
         _IN_MEMORY_STORE[data_id] = item
@@ -189,8 +167,9 @@ def get_record(data_id: str):
     return _from_dynamo_value(item)
 
 
-def list_records():
+def list_records(limit: int = 1000) -> list[dict]:
+    """The newest records, newest first."""
     if _using_in_memory():
-        return list(_IN_MEMORY_STORE.values())
+        return sorted(_IN_MEMORY_STORE.values(), key=lambda record: record["timestamp"], reverse=True)[:limit]
 
-    return [_from_dynamo_value(item) for item in scan_all(_get_table())]
+    return [_from_dynamo_value(item) for item in query_newest(_get_table(), FEED, limit)]

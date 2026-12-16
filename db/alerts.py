@@ -5,16 +5,20 @@ import threading
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from db.database import _build_boto_kwargs, _dynamo_endpoint, _is_local_mode, scan_all
+from db.database import _build_boto_kwargs, _dynamo_endpoint, _is_local_mode
 
 try:
     import boto3
+    from boto3.dynamodb.conditions import Attr
     from botocore.exceptions import ClientError
+
+    from db.newest import create_table, query_newest
 except ImportError:
     boto3 = None
     ClientError = Exception
 
 
+ACTIVE = "active"
 _IN_MEMORY_ALERTS: dict[str, dict] = {}
 _IN_MEMORY_ALERT_STATES: dict[str, dict] = {}
 
@@ -98,7 +102,10 @@ def _create_table_if_not_exists(table_name: str, key_name: str) -> bool:
 
 
 def create_alerts_table_if_not_exists() -> bool:
-    return _create_table_if_not_exists(_alerts_table_name(), "alert_id")
+    if not _using_in_memory():
+        resource = boto3.resource("dynamodb", **_build_boto_kwargs())
+        create_table(resource, _alerts_table_name(), "alert_id", ACTIVE, only=Attr("status").eq("active"))
+    return True
 
 
 def create_alert_states_table_if_not_exists() -> bool:
@@ -122,6 +129,7 @@ def upsert_alert(alert_data: dict) -> dict:
         "status": "active",
         "timestamp": alert_data.get("timestamp") or _now_iso(),
         "cleared_at": None,
+        "feed": ACTIVE,
     }
 
     if _using_in_memory():
@@ -143,17 +151,13 @@ def get_alert(alert_id: str) -> dict | None:
     return _from_dynamo_value(item)
 
 
-def list_alerts(active_only: bool = False) -> list[dict]:
+def list_active_alerts(limit: int = 500) -> list[dict]:
+    """The newest active alerts, newest first."""
     if _using_in_memory():
-        items = list(_IN_MEMORY_ALERTS.values())
-    else:
-        items = [_from_dynamo_value(item) for item in scan_all(_get_alerts_table())]
+        active = [item for item in _IN_MEMORY_ALERTS.values() if item["status"] == "active"]
+        return sorted(active, key=lambda item: item["timestamp"], reverse=True)[:limit]
 
-    if active_only:
-        items = [item for item in items if item.get("status") == "active"]
-
-    items.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
-    return items
+    return [_from_dynamo_value(item) for item in query_newest(_get_alerts_table(), ACTIVE, limit)]
 
 
 def clear_alert(alert_id: str) -> dict | None:
@@ -163,6 +167,7 @@ def clear_alert(alert_id: str) -> dict | None:
 
     existing["status"] = "cleared"
     existing["cleared_at"] = _now_iso()
+    existing.pop("feed", None)      # takes it out of the index
 
     if _using_in_memory():
         _IN_MEMORY_ALERTS[alert_id] = existing

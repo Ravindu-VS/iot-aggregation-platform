@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 from backend.exceptions import BackendError, RecordNotFoundError, ValidationError
 from backend.services import get_summary_by_id, ingest_sensor_payload, list_uploads
-from db.alerts import clear_alert, list_alerts
+from db.alerts import clear_alert, list_active_alerts
 from shared.config import DEVICE_API_KEY
 from shared.queue import publish_job
 
@@ -89,11 +89,10 @@ def handler(event, context):
             return _json_response(200, get_summary_by_id(data_id))
 
         if path == "/list" and method == "GET":
-            records = sorted(list_uploads(), key=lambda r: r.get("timestamp") or "", reverse=True)
-            return _json_response(200, {"data": records[:1000]})
+            return _json_response(200, {"data": list_uploads()})
 
         if path == "/alerts" and method == "GET":
-            return _json_response(200, {"data": list_alerts(active_only=True)})
+            return _json_response(200, {"data": list_active_alerts()})
 
         if path.startswith("/alerts/") and method == "DELETE":
             alert_id = unquote(path.split("/", 2)[2])

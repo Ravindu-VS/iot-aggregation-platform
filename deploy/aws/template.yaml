@@ -108,22 +108,34 @@ Resources:
     Properties:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
-        - AttributeName: data_id
-          AttributeType: S
+        - {AttributeName: data_id, AttributeType: S}
+        - {AttributeName: feed, AttributeType: S}
+        - {AttributeName: timestamp, AttributeType: S}
       KeySchema:
-        - AttributeName: data_id
-          KeyType: HASH
+        - {AttributeName: data_id, KeyType: HASH}
+      GlobalSecondaryIndexes:     # see db/newest.py
+        - IndexName: newest
+          KeySchema:
+            - {AttributeName: feed, KeyType: HASH}
+            - {AttributeName: timestamp, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
 
   AlertsTable:
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
-        - AttributeName: alert_id
-          AttributeType: S
+        - {AttributeName: alert_id, AttributeType: S}
+        - {AttributeName: feed, AttributeType: S}
+        - {AttributeName: timestamp, AttributeType: S}
       KeySchema:
-        - AttributeName: alert_id
-          KeyType: HASH
+        - {AttributeName: alert_id, KeyType: HASH}
+      GlobalSecondaryIndexes:     # see db/newest.py
+        - IndexName: newest
+          KeySchema:
+            - {AttributeName: feed, KeyType: HASH}
+            - {AttributeName: timestamp, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
 
   AlertStatesTable:
     Type: AWS::DynamoDB::Table
