@@ -48,8 +48,8 @@ jobs:
       - name: Compose, Prometheus, Alertmanager
         run: |
           cp .env.example .env && docker compose config --quiet
-          docker run --rm --entrypoint promtool -v "$PWD/monitoring/prometheus:/p:ro" prom/prometheus:v3.5.0 check config /p/prometheus.yml
-          docker run --rm --entrypoint amtool -v "$PWD/monitoring/alertmanager:/a:ro" prom/alertmanager:v0.28.1 check-config /a/alertmanager.yml
+          docker run --rm --entrypoint promtool -v "$PWD/monitoring/prometheus:/p:ro" prom/prometheus:v3.17.0 check config /p/prometheus.yml
+          docker run --rm --entrypoint amtool -v "$PWD/monitoring/alertmanager:/a:ro" prom/alertmanager:v0.35.1 check-config /a/alertmanager.yml
       - name: Kubernetes and AWS templates
         run: |
           cp deploy/kubernetes/overlays/local/secrets.env.example deploy/kubernetes/overlays/local/secrets.env
@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 15
     services:
       rabbitmq:
-        image: rabbitmq:4.1-alpine
+        image: rabbitmq:4.2-alpine
         ports: ["5672:5672"]
         options: >-
           --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
@@ -142,7 +142,7 @@ jobs:
       - name: Deploy to Kubernetes and repeat the smoke test
         run: |
           overlay=deploy/kubernetes/overlays/local
-          key=$(openssl rand -hex 16); echo "::add-mask::$key"
+          key=$(openssl rand -hex 16); echo "::add-mask::$key"; echo "K8S_KEY=$key" >> "$GITHUB_ENV"
           sed "s/CHANGE_ME/$key/" $overlay/secrets.env.example > $overlay/secrets.env
           for image in api worker frontend; do
             kind load docker-image "$REGISTRY/$image:$TAG" --name iot
@@ -155,6 +155,19 @@ jobs:
           kubectl -n iot port-forward svc/frontend 18080:80 > /dev/null &
           sleep 4
           python3 scripts/smoke_test.py --url http://127.0.0.1:18080 --key "$key"
+      - name: Delete pods and roll out everything under load, without losing a reading
+        run: |
+          kubectl -n iot run load --image="$REGISTRY/api:$TAG" --restart=Never --env="DEVICE_API_KEY=$K8S_KEY" -i --quiet \
+            -- python - --url http://frontend --seconds 75 < scripts/load_test.py > load.txt &
+          load=$!
+          sleep 15
+          kubectl -n iot delete --wait=false "$(kubectl -n iot get pod -l app=api -o name | head -1)"
+          kubectl -n iot delete --wait=false "$(kubectl -n iot get pod -l app=worker -o name | head -1)"
+          sleep 15
+          kubectl -n iot rollout restart deployment/api deployment/worker deployment/frontend
+          result=0; wait $load || result=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < load.txt
+          exit $result
       - name: Cluster state
         if: failure()
         run: kubectl -n iot get pods -o wide; kubectl -n iot get events --sort-by=.lastTimestamp | tail -40
@@ -165,4 +178,50 @@ jobs:
           for image in api worker frontend; do
             docker tag "$REGISTRY/$image:$TAG" "$REGISTRY/$image:latest"
             docker push "$REGISTRY/$image:$TAG" && docker push "$REGISTRY/$image:latest"
+          done
+
+  server:
+    name: Install on a fresh Ubuntu server with setup.sh
+    needs: [lint, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remove Docker, so that the script has to install it
+        run: |
+          sudo systemctl stop docker docker.socket containerd
+          sudo apt-get purge -y -q 'docker*' 'containerd*'
+          sudo rm -rf /var/lib/docker /usr/libexec/docker /usr/local/lib/docker ~/.docker
+          ! command -v docker
+      - run: sudo bash deploy/server/setup.sh localhost
+      - name: Smoke test through HTTPS, with the certificate checked
+        run: |
+          sudo docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt root.crt
+          sudo SSL_CERT_FILE="$PWD/root.crt" python3 scripts/smoke_test.py --url https://localhost
+      - name: A second run changes no password
+        run: |
+          before=$(sudo sha256sum .env)
+          sudo bash deploy/server/setup.sh localhost
+          test "$before" = "$(sudo sha256sum .env)"
+      - if: failure()
+        run: sudo docker compose ps -a; sudo docker compose logs --no-color --tail 60
+
+  firmware:
+    name: Compile the sensor firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: arduino/setup-arduino-cli@v2
+      - name: ESP8266 (NodeMCU), with the address and key that a deployment writes
+        run: |
+          index=https://arduino.esp8266.com/stable/package_esp8266com_index.json
+          arduino-cli core update-index --additional-urls "$index"
+          arduino-cli core install esp8266:esp8266 --additional-urls "$index"
+          arduino-cli lib install "Adafruit BMP085 Library" "Adafruit AHTX0"
+          for node in pressure_ethanol_node temp_humidity_node; do
+            mkdir -p "build/$node"
+            cp "esp8266_sensor_nodes/$node.ino" "build/$node/"
+            printf '#define CLOUD_API_BASE_URL "https://example.com/api"\n#define DEVICE_API_KEY "0123456789abcdef"\n' > "build/$node/cloud_endpoint.h"
+            arduino-cli compile --fqbn esp8266:esp8266:nodemcuv2 --warnings default "build/$node"
           done

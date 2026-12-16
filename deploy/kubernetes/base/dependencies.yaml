@@ -17,7 +17,7 @@ spec:
       enableServiceLinks: false     # or Service "api" sets API_PORT=tcp://..., which the app reads as its port
       containers:
         - name: rabbitmq
-          image: rabbitmq:4.1-management-alpine
+          image: rabbitmq:4.2-management-alpine
           ports: [{containerPort: 5672}, {containerPort: 15672}, {containerPort: 15692}]
           env:
             - name: RABBITMQ_DEFAULT_USER
@@ -66,7 +66,7 @@ spec:
       enableServiceLinks: false     # or Service "api" sets API_PORT=tcp://..., which the app reads as its port
       containers:
         - name: seaweedfs
-          image: chrislusf/seaweedfs:4.55
+          image: chrislusf/seaweedfs:4.57
           ports: [{containerPort: 8333}]
           args: [mini, -dir=/data]
           env:
@@ -114,7 +114,7 @@ spec:
       enableServiceLinks: false     # or Service "api" sets API_PORT=tcp://..., which the app reads as its port
       containers:
         - name: dynamodb
-          image: amazon/dynamodb-local:2.6.1
+          image: amazon/dynamodb-local:3.3.2
           ports: [{containerPort: 8000}]
           args: [-jar, DynamoDBLocal.jar, -sharedDb, -dbPath, /data]
           securityContext: {runAsUser: 0}     # the image's own user cannot write to a new volume
