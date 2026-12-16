@@ -223,7 +223,7 @@ function updateNodePanels(data = appState.allData) {
       if (!latestRecord) {
         statusEl.textContent = 'Offline';
         statusEl.className = 'node-status disconnected';
-      } else if (!isFresh || latestRecord.status !== 'done') {
+      } else if (!isFresh) {   // a reading that still waits for the worker also proves that the board is online
         statusEl.textContent = 'Disconnected';
         statusEl.className = 'node-status disconnected';
       } else {
