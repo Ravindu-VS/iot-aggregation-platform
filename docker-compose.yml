@@ -110,9 +110,7 @@ services:
 
   frontend:
     image: ${REGISTRY:-ghcr.io/ravindu-vs/iot-aggregation-platform}/frontend:${TAG:-local}
-    build:
-      context: frontend
-      args: {NGINX_IMAGE: "${NGINX_IMAGE:-nginxinc/nginx-unprivileged:1.30-alpine-slim}"}
+    build: frontend
     <<: *hardened
     tmpfs: [/tmp, "/etc/nginx/conf.d:uid=101,gid=101"]
     # The only public entry point. BIND_ADDR=0.0.0.0 lets sensor boards on the LAN post to /api/data.

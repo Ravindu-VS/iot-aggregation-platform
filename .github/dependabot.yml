@@ -8,3 +8,11 @@ updates:
     directory: /
     schedule: {interval: monthly}
     groups: {actions: {patterns: ["*"]}}
+  - package-ecosystem: docker
+    directories: [/api, /worker, /frontend]
+    schedule: {interval: weekly}
+    groups: {base-images: {patterns: ["*"]}}
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: {interval: monthly}
+    groups: {services: {patterns: ["*"]}}
