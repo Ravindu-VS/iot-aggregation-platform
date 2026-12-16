@@ -11,6 +11,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "E501", "W293", "F401", "I001"]
+"scripts/test_lambda.py" = ["S603", "S607"]   # starts docker and the command it is given
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
