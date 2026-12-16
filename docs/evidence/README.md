@@ -11,4 +11,8 @@ official images.
 | [compose.txt](compose.txt) | Service health, smoke test, dashboard queries, outage tests |
 | [kubernetes.txt](kubernetes.txt) | k3s: 1,024 of 1,024 readings accepted and processed during pod deletions and a full rollout |
 
+**With the official images:** [pipeline run 8](https://github.com/Ravindu-VS/iot-aggregation-platform/actions/runs/49702392951)
+on GitHub, 16 December 2026, passed every stage: smoke test, stored raw readings, Grafana, HTTPS, the three outages, image
+scan, deployment to Kubernetes (kind).
+
 Not tested: the AWS deployment (template linted only) and the firmware on real boards.
