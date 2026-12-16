@@ -1,18 +1,20 @@
 # Test evidence
 
-Recorded on 15 December 2026 in a Linux workspace without access to Docker Hub. Stand-ins there: locally built base
-images, RabbitMQ 3.12 in place of 4.1, and moto (an AWS emulator) in place of DynamoDB Local and the S3 server, which was
-MinIO at the time (now SeaweedFS). Grafana could
-not be downloaded, so its queries were run directly against Prometheus and Loki. CI repeats all of this with the
-official images.
+[Pipeline run 11](https://github.com/Ravindu-VS/iot-aggregation-platform/actions/runs/49754741384), 16 December 2026, with
+the official images on GitHub's machines:
 
-| File | What it shows |
+| Test | Result |
 |---|---|
-| [compose.txt](compose.txt) | Service health, smoke test, dashboard queries, outage tests |
-| [kubernetes.txt](kubernetes.txt) | k3s: 1,024 of 1,024 readings accepted and processed during pod deletions and a full rollout |
+| Full stack, end-to-end smoke test, raw readings stored, every Grafana query, HTTPS | passed |
+| Worker, database and broker stopped one after another | no accepted reading lost |
+| Kubernetes (kind): an API pod and a worker pod deleted, then everything rolled out again, under constant load | 2,309 readings accepted, 0 failed requests, 2,309 processed; median response 17 ms, 95 % below 46 ms |
+| `deploy/server/setup.sh` on an Ubuntu 24.04 machine without Docker, then a second time | passed, HTTPS certificate checked, passwords unchanged |
+| Firmware of both sensor nodes compiled for the ESP8266 NodeMCU | passed |
+| Image scan | no critical vulnerability that has a fix |
 
-**With the official images:** [pipeline run 7](https://github.com/Ravindu-VS/iot-aggregation-platform/actions/runs/49702274796)
-on GitHub, 16 December 2026, passed every stage: smoke test, stored raw readings, Grafana, HTTPS, the three outages, image
-scan, deployment to Kubernetes (kind).
+Every push repeats these tests.
 
-Not tested: the AWS deployment (template linted only) and the firmware on real boards.
+[compose.txt](compose.txt) and [kubernetes.txt](kubernetes.txt) are full terminal logs of an earlier run, on 15 December 2026
+in a workspace without access to Docker Hub. There, moto (an AWS emulator) stood in for DynamoDB Local and the S3 server.
+
+Not tested: the AWS deployment (template built and linted only) and the firmware on real boards.

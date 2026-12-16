@@ -9,19 +9,11 @@ from urllib.parse import unquote
 
 from backend.exceptions import BackendError, RecordNotFoundError, ValidationError
 from backend.services import get_summary_by_id, ingest_sensor_payload, list_uploads
-from db.alerts import (
-    clear_alert,
-    create_alert_states_table_if_not_exists,
-    create_alerts_table_if_not_exists,
-    list_alerts,
-)
-from db.database import create_table_if_not_exists
+from db.alerts import clear_alert, list_alerts
 from shared.config import DEVICE_API_KEY
 from shared.queue import publish_job
 
 logger = logging.getLogger(__name__)
-
-_db_initialized = False
 
 
 def _json_response(status_code: int, payload: Any) -> dict:
@@ -36,20 +28,6 @@ def _json_response(status_code: int, payload: Any) -> dict:
         "body": json.dumps(payload),
         "isBase64Encoded": False,
     }
-
-
-def _ensure_db_initialized() -> None:
-    global _db_initialized
-    if _db_initialized:
-        return
-
-    try:
-        create_table_if_not_exists()
-        create_alerts_table_if_not_exists()
-        create_alert_states_table_if_not_exists()
-        _db_initialized = True
-    except Exception as exc:
-        logger.warning("Database initialization skipped or failed: %s", exc)
 
 
 def _decode_body(event: dict) -> dict:
@@ -67,8 +45,6 @@ def _decode_body(event: dict) -> dict:
 
 
 def handler(event, context):
-    _ensure_db_initialized()
-
     method = (event.get("httpMethod") or "GET").upper()
     path = event.get("path") or "/"
     query = event.get("queryStringParameters") or {}

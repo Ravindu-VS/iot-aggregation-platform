@@ -10,6 +10,9 @@ Parameters:
     Description: Value the sensor boards send in the X-API-Key header
 
 Globals:
+  Api:
+    MethodSettings:             # a public address: limits what a flood of requests can cost
+      - {ResourcePath: /*, HttpMethod: '*', ThrottlingRateLimit: 50, ThrottlingBurstLimit: 100}
   Function:
     Runtime: python3.12
     Timeout: 30
@@ -133,9 +136,36 @@ Resources:
         - AttributeName: state_id
           KeyType: HASH
 
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: 14}
+
+  WorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: 14}
+
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Ref AWS::StackName
+      DashboardBody: !Sub |
+        {"start": "-PT1H", "widgets": [
+          {"type": "metric", "x": 0, "y": 0, "width": 8, "height": 6, "properties": {"title": "API requests per minute", "region": "${AWS::Region}", "stat": "Sum", "period": 60,
+            "metrics": [["AWS/Lambda", "Invocations", "FunctionName", "${ApiFunction}", {"label": "requests"}], [".", "Errors", ".", ".", {"label": "errors"}], [".", "Throttles", ".", ".", {"label": "throttled"}]]}},
+          {"type": "metric", "x": 8, "y": 0, "width": 8, "height": 6, "properties": {"title": "API duration (ms)", "region": "${AWS::Region}", "period": 60,
+            "metrics": [["AWS/Lambda", "Duration", "FunctionName", "${ApiFunction}", {"stat": "p50", "label": "median"}], ["...", {"stat": "p95", "label": "95 %"}]]}},
+          {"type": "metric", "x": 16, "y": 0, "width": 8, "height": 6, "properties": {"title": "Jobs processed per minute", "region": "${AWS::Region}", "stat": "Sum", "period": 60,
+            "metrics": [["AWS/Lambda", "Invocations", "FunctionName", "${WorkerFunction}", {"label": "jobs"}], [".", "Errors", ".", ".", {"label": "errors"}]]}},
+          {"type": "metric", "x": 0, "y": 6, "width": 12, "height": 6, "properties": {"title": "Queue", "region": "${AWS::Region}", "stat": "Maximum", "period": 60,
+            "metrics": [["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", "${JobQueue.QueueName}", {"label": "waiting"}], ["...", "${JobDeadLetterQueue.QueueName}", {"label": "dead-lettered"}]]}},
+          {"type": "metric", "x": 12, "y": 6, "width": 12, "height": 6, "properties": {"title": "Age of the oldest waiting reading (s)", "region": "${AWS::Region}", "stat": "Maximum", "period": 60,
+            "metrics": [["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "${JobQueue.QueueName}", {"label": "age"}]]}}
+        ]}
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
+      LoggingConfig: {LogGroup: !Ref ApiLogs}
       CodeUri: ../../build/lambda
       Handler: api.lambda_handler.handler
       Policies:
@@ -165,6 +195,7 @@ Resources:
   WorkerFunction:
     Type: AWS::Serverless::Function
     Properties:
+      LoggingConfig: {LogGroup: !Ref WorkerLogs}
       CodeUri: ../../build/lambda
       Handler: worker.lambda_handler.handler
       Policies:
