@@ -1,0 +1,12 @@
+name: Showcase pages
+on: {push: {branches: [showcase], paths: [capture/pages.py, .github/workflows/pages.yml]}}
+permissions: {contents: read}
+jobs:
+  pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q playwright && playwright install --with-deps chromium > /dev/null && python capture/pages.py
+      - uses: actions/upload-artifact@v7
+        with: {name: pages, path: out}
