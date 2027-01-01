@@ -40,7 +40,7 @@ x-app-deps: &app-deps
 
 services:
   rabbitmq:
-    image: ${RABBITMQ_IMAGE:-rabbitmq:4.2-management-alpine}
+    image: ${RABBITMQ_IMAGE:-rabbitmq:4.4-management-alpine}
     <<: *service
     hostname: rabbitmq          # the data directory is named after the host
     environment:
@@ -56,7 +56,7 @@ services:
     networks: [backend]
 
   seaweedfs:                    # S3 storage for the raw readings. Only port 8333 checks the keys: publish no other
-    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.57}
+    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.59}
     <<: *service
     command: mini -dir=/data
     environment:
@@ -193,7 +193,7 @@ services:
     networks: [monitoring]
 
   alloy:                        # reads every container's log through the Docker API and sends it to Loki
-    image: ${ALLOY_IMAGE:-grafana/alloy:v1.22.1}
+    image: ${ALLOY_IMAGE:-grafana/alloy:v1.23.0}
     profiles: [monitoring]
     <<: *service
     command: [run, --storage.path=/var/lib/alloy/data, /etc/alloy/config.alloy]
@@ -207,7 +207,7 @@ services:
     networks: [monitoring]
 
   grafana:
-    image: ${GRAFANA_IMAGE:-grafana/grafana:13.4.0}
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.4.1}
     profiles: [monitoring]
     <<: *service
     environment:
