@@ -1,2 +1,2 @@
 # AWS Lambda bundle (deploy/aws/template.yaml packages the repository root). Containers use api/ and worker/.
-boto3==1.45.0
+boto3==1.45.9
